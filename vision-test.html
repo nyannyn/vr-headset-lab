@@ -15,7 +15,7 @@ g.fillStyle = '#8a7'; g.fillRect(0, 0, 384, 288); g.fillStyle = '#d9a37f'; g.beg
 const N = 30;
 // 1) background thread
 const t0 = performance.now();
-const w = new Worker(new URL('./vision-worker.js?v=1215-1654', location.href), { type: 'module' });
+const w = new Worker(new URL('./vision-worker.js?v=1215-1657', location.href), { type: 'module' });
 const ask = (m, tr) => new Promise((res) => { w.onmessage = (e) => res(e.data); w.postMessage(m, tr || []); });
 let r = await ask({ type: 'init', base, gpu: new URLSearchParams(location.search).has('gpu') });
 log(`背景執行緒載入：${r.type} ${JSON.stringify(r.info || r.msg)}（${(performance.now() - t0).toFixed(0)} ms）`);
@@ -28,7 +28,7 @@ if (r.type === 'ready') {
     const bmp = await createImageBitmap(c);
     const p = ask({ type: 'frame', bmp, stamp: performance.now(), wantDet: i % 5 === 0, q: [0, 0, 0, 1] }, [bmp]);
     block += performance.now() - a; // time this thread was busy for the frame
-    r = await p; hand = r.ms?.hand; det = r.ms?.det;
+    r = await p; hand = r.ms?.hand; det = r.ms?.det; if (r.type === 'error' && i === 0) log('背景錯誤：' + r.msg);
   }
   log(`背景：每張圖主執行緒只忙 ${(block / N).toFixed(2)} ms；手 ${hand?.toFixed(1)} ms、物件 ${det?.toFixed(1)} ms（在背景跑）；每張來回 ${((performance.now() - wall) / N).toFixed(1)} ms`);
 }
@@ -36,7 +36,7 @@ w.terminate();
 // 2) same work on the main thread (the old way)
 try {
   const t1 = performance.now();
-  const { createVision } = await import('./vision-core.js?v=1215-1654');
+  const { createVision } = await import('./vision-core.js?v=1215-1657');
   const V = await createVision({ base, gpu: false });
   await V.loadDetector(0.5);
   log(`主執行緒載入：${JSON.stringify(V.info)}（${(performance.now() - t1).toFixed(0)} ms）`);

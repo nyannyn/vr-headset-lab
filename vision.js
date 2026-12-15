@@ -42,6 +42,7 @@ function grab() {
 }
 
 // ---------- the worker, or the same code on this thread ----------
+let frameErrors = 0;
 let worker = null, core = null, busy = false, sentAt = 0, sentQ = null, detAsked = false;
 function fail(msg) {
   V.error = msg; console.warn('vision:', msg);
@@ -54,7 +55,7 @@ function fail(msg) {
 }
 function startWorker() {
   V.where = 'worker'; V.state = 'loading';
-  try { worker = new Worker(new URL('./vision-worker.js?v=1215-1654', location.href), { type: 'module' }); }
+  try { worker = new Worker(new URL('./vision-worker.js?v=1215-1657', location.href), { type: 'module' }); }
   catch (err) { fail('worker: ' + err.message); return; }
   const timer = setTimeout(() => { if (V.state === 'loading') fail('worker timeout'); }, 30000);
   worker.onerror = (e) => { clearTimeout(timer); fail('worker error ' + (e.message || '')); };
@@ -62,11 +63,12 @@ function startWorker() {
     const m = e.data;
     if (m.type === 'ready') { clearTimeout(timer); V.state = 'ready'; V.info = m.info; }
     else if (m.type === 'detReady') { V.info = m.info; V.detReady = true; }
-    else if (m.type === 'result') { V.info = m.info; handle(m); }
+    else if (m.type === 'result') { V.info = m.info; frameErrors = 0; handle(m); }
     else if (m.type === 'error') {
       busy = false;
       if (m.stage === 'init') { clearTimeout(timer); fail(m.msg); }
       else if (m.stage === 'det') { V.detFailed = true; LAB.toast('物件辨識載入失敗：' + m.msg, 4000); }
+      else if (++frameErrors >= 5) fail('frame: ' + m.msg); // keeps failing in the background: use this thread
       else console.warn('vision frame error', m.msg);
     }
   };
@@ -75,7 +77,7 @@ function startWorker() {
 async function startMain() {
   V.where = 'main'; V.state = 'loading';
   try {
-    const { createVision } = await import('./vision-core.js?v=1215-1654');
+    const { createVision } = await import('./vision-core.js?v=1215-1657');
     core = await createVision({ base, gpu: settings.gpu });
     V.state = 'ready'; V.info = core.info;
   } catch (err) { V.state = 'failed'; V.error = String(err.message || err); }
@@ -87,15 +89,12 @@ V.start = () => {
 };
 
 // ---------- results ----------
-let lastHandsT = 0;
 function handle(r) {
   busy = false;
   const t = now();
   V.stats.lag = V.stats.lag ? V.stats.lag * 0.8 + (t - sentAt) * 0.2 : t - sentAt;
   V.stats.ms = r.ms; V.stats.handN++;
-  V.hands = r.hands; V.handsT = t;
-  if (r.hands.length) lastHandsT = t;
-  setHandUniforms(r.hands);
+  V.hands = r.hands; V.handsT = r.hands.length ? t : V.handsT;
   V.onHands.forEach((f) => f(r.hands));
   const q = sentQ; // head rotation when this picture was taken
   if (r.dets) { V.stats.detN++; V.onDets.forEach((f) => f(r.dets, q)); }
@@ -121,39 +120,70 @@ function pump() {
   } else {
     // same work on this thread, after this frame is drawn
     setTimeout(() => {
-      try { handle(core.process(frame, job)); } catch (err) { busy = false; console.warn(err); }
+      try { handle(core.process(frame, job)); frameErrors = 0; } catch (err) {
+        busy = false; console.warn(err);
+        if (++frameErrors >= 5) { V.state = 'failed'; V.error = String(err.message || err); }
+      }
     }, 0);
   }
 }
 LAB.onFrame.push(pump);
 
 // ---------- hand mask for the shader (21 points per hand, in camera-picture coordinates) ----------
-const pts = uniforms.handPts.value, boxes = uniforms.handBox.value, wid = uniforms.handWid.value;
-let clearAt = 0;
-function setHandUniforms(hands) {
-  if (!hands.length) { // keep the last mask a moment so a missed frame does not flash the hand away
-    if (!clearAt) clearAt = now() + 0.2;
-    return;
+// 每一幀（不是每次辨識）更新：用前兩次的位置推算手「現在」在哪裡，補上辨識的延遲，再輕微平滑。
+// 手的資料太舊（超過 0.25 秒）就不遮，寧可不遮也不要出現殘影。
+const pts = uniforms.handPts.value, boxes = uniforms.handBox.value, wid = uniforms.handWid.value, cols = uniforms.handCol.value;
+let occlude = localStorage.getItem('vr-occlude') !== 'off';
+const track = []; // per hand: { cur, prev, tCur, tPrev, show (smoothed points), col }
+function matchHands(hands, t) {
+  const next = [];
+  for (const h of hands.slice(0, 2)) {
+    let best = null, bd = 0.15; // the same hand if its wrist is close to where it was
+    for (const o of track) {
+      if (next.includes(o)) continue;
+      const d = Math.hypot(o.cur[0] - h.pts[0], o.cur[1] - h.pts[1]);
+      if (d < bd) { best = o; bd = d; }
+    }
+    if (best) { best.prev = best.cur; best.tPrev = best.tCur; best.cur = h.pts; best.tCur = t; }
+    else best = { cur: h.pts, prev: null, tCur: t, tPrev: 0, show: Float32Array.from(h.pts), col: null };
+    if (h.colour) best.col = best.col ? best.col.map((v, k) => v * 0.7 + h.colour[k] * 0.3) : h.colour.slice();
+    best.box = h;
+    next.push(best);
   }
-  clearAt = 0;
+  track.length = 0; track.push(...next);
+}
+V.onHands.push((hands) => matchHands(hands, sentAt)); // landmarks belong to the moment the picture was taken
+function updateHandUniforms() {
+  const t = now();
+  if (!occlude || !track.length || t - V.handsT > 0.25) { uniforms.handCount.value = 0; return; }
   const aspect = video.videoWidth / video.videoHeight || 4 / 3;
   uniforms.camAspect.value = aspect;
-  const n = Math.min(2, hands.length);
-  for (let h = 0; h < n; h++) {
-    const P = hands[h].pts;
-    for (let k = 0; k < 21; k++) pts[h * 21 + k].set(P[k * 2], 1 - P[k * 2 + 1]); // texture y runs upward
-    const wx = (P[0] - P[18]) * aspect, wy = P[1] - P[19]; // wrist to middle knuckle
-    const size = Math.hypot(wx, wy);
-    wid[h].set(size * 0.3, size * 0.5); // finger radius, palm and forearm radius
-    // box around the hand, the forearm running out past the wrist, and the stroke width
-    const ax = P[0] + (P[0] - P[18]) * 3, ay = P[1] + (P[1] - P[19]) * 3;
-    const pad = size * 0.6;
-    boxes[h].set(Math.min(hands[h].x0, ax) - pad / aspect, 1 - Math.max(hands[h].y1, ay) - pad,
-      Math.max(hands[h].x1, ax) + pad / aspect, 1 - Math.min(hands[h].y0, ay) + pad);
+  if (video.videoWidth) uniforms.videoTexel.value.set(1 / video.videoWidth, 1 / video.videoHeight);
+  let n = 0;
+  for (const tr of track) {
+    const P = tr.cur, S = tr.show;
+    // predict to now: the camera picture on screen is newer than the picture the hand was found in
+    const span = tr.prev ? tr.tCur - tr.tPrev : 0;
+    const ahead = Math.min(0.1, t - tr.tCur);
+    for (let k = 0; k < 42; k++) {
+      let target = P[k];
+      if (tr.prev && span > 0.01 && span < 0.25) target += (P[k] - tr.prev[k]) / span * ahead * 0.8;
+      S[k] += (target - S[k]) * 0.6; // light smoothing against jitter
+    }
+    for (let k = 0; k < 21; k++) pts[n * 21 + k].set(S[k * 2], 1 - S[k * 2 + 1]); // texture y runs upward
+    const size = Math.hypot((S[0] - S[18]) * aspect, S[1] - S[19]); // wrist to middle knuckle
+    wid[n].set(size * 0.32, size * 0.55); // finger radius, palm and forearm radius (the colour test trims the edge)
+    let x0 = 1, x1 = 0, y0 = 1, y1 = 0;
+    for (let k = 0; k < 21; k++) { const x = S[k * 2], y = S[k * 2 + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const ax = S[0] + (S[0] - S[18]) * 3, ay = S[1] + (S[1] - S[19]) * 3; // forearm
+    const pad = size * 0.9;
+    boxes[n].set(Math.min(x0, ax) - pad / aspect, 1 - Math.max(y1, ay) - pad, Math.max(x1, ax) + pad / aspect, 1 - Math.min(y0, ay) + pad);
+    if (tr.col) cols[n].set(tr.col[0], tr.col[1], tr.col[2]); else cols[n].set(-1, 0, 0);
+    if (++n >= 2) break;
   }
   uniforms.handCount.value = n;
 }
-LAB.onFrame.push(() => { if (clearAt && now() > clearAt) { uniforms.handCount.value = 0; clearAt = 0; } });
+LAB.onFrame.push(updateHandUniforms);
 
 // ---------- speed meter and settings ----------
 const perf = LAB.perf;
@@ -186,6 +216,8 @@ function addSettings() {
       <select id="quality" style="width:auto;margin-left:8px">
         <option value="std">標準</option><option value="eco">省電（解析度低一點）</option>
       </select></label></div>
+    <div class="row"><label style="flex:1"><input type="checkbox" id="occlude" style="width:auto;margin-right:8px">
+      手擋在虛擬物體前面（看到殘影可以關掉）</label></div>
     <div class="row"><label style="flex:1"><input type="checkbox" id="mlWorker" style="width:auto;margin-right:8px">
       辨識在背景執行緒（關掉就是舊做法，可以比較 fps，重新整理後生效）</label></div>
     <div class="row"><label style="flex:1"><input type="checkbox" id="mlGpu" style="width:auto;margin-right:8px">
@@ -193,6 +225,8 @@ function addSettings() {
   panel.insertBefore(wrap, panel.lastElementChild);
   const q = document.getElementById('quality');
   q.value = LAB.quality; q.addEventListener('change', () => LAB.setQuality(q.value));
+  const o = document.getElementById('occlude'); o.checked = occlude;
+  o.addEventListener('change', () => { occlude = o.checked; localStorage.setItem('vr-occlude', occlude ? 'on' : 'off'); });
   const w = document.getElementById('mlWorker'); w.checked = settings.worker;
   w.addEventListener('change', () => localStorage.setItem('vr-ml-worker', w.checked ? 'on' : 'off'));
   const g = document.getElementById('mlGpu'); g.checked = settings.gpu;

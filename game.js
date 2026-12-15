@@ -1,7 +1,7 @@
 // 魔法對戰：hand seals seen by the back camera and spoken spell words both cast spells.
 // Runs on top of the camera passthrough view from headset.js (window.__lab).
-import { SPELLS, VOICE_LANG } from './spells.js?v=1215-1654';
-import { matchSpell } from './voice.js?v=1215-1654';
+import { SPELLS, VOICE_LANG } from './spells.js?v=1215-1657';
+import { matchSpell } from './voice.js?v=1215-1657';
 
 const LAB = window.__lab;
 const { THREE, scene, head } = LAB;
@@ -385,6 +385,7 @@ function makeDummy() {
 }
 // where the red dot's line of sight meets the desk or the floor (there is no real depth sensing in the browser,
 // so the surface height comes from the eye height setting)
+const MIN_TARGET_DIST = 1.0; // meters: the target never sits closer than this
 function surfaceHit() {
   const dir = forward(), hp = headPos();
   if (dir.y > -0.08) return null; // looking level or up: no surface to put it on
@@ -398,7 +399,14 @@ function surfaceHit() {
     surf = t || flat(desk) < 1.6 ? 'desk' : 'floor';
   }
   const p = surf === 'desk' ? desk : floor;
-  return flat(p) < 6 ? p : null;
+  const d = flat(p);
+  if (d > 6) return null;
+  if (d < MIN_TARGET_DIST) { // too close fills the whole view: push it out to 1 m along the same direction
+    const k = MIN_TARGET_DIST / Math.max(d, 0.01);
+    p.x = hp.x + (p.x - hp.x) * k; p.z = hp.z + (p.z - hp.z) * k;
+    if (d < 0.05) { p.x = hp.x + dir.x * MIN_TARGET_DIST; p.z = hp.z - MIN_TARGET_DIST; }
+  }
+  return p;
 }
 function startPlacing() {
   G.placing = true; G.placeUntil = now() + 10;

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {
   DEFAULTS, PHONE_PRESETS, SLIDERS, screenLayout, cameraTanHalf, VERTEX_SHADER, FRAGMENT_SHADER,
-} from './optics.js?v=1215-1654';
+} from './optics.js?v=1215-1657';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'vr-headset-params';
@@ -103,6 +103,7 @@ const uniforms = {
   handBox: { value: [new THREE.Vector4(), new THREE.Vector4()] },
   handWid: { value: [new THREE.Vector2(), new THREE.Vector2()] },
   handCount: { value: 0 }, camAspect: { value: 4 / 3 },
+  handCol: { value: [new THREE.Vector3(-1, 0, 0), new THREE.Vector3(-1, 0, 0)] }, videoTexel: { value: new THREE.Vector2(1 / 1280, 1 / 960) },
   screenPx: { value: new THREE.Vector2() }, pxPerMmDev: { value: 1 },
   lensL: { value: new THREE.Vector2() }, lensR: { value: new THREE.Vector2() },
   screenToLens: { value: 39 }, k1: { value: 0 }, k2: { value: 0 }, tanMax: { value: 1 },

@@ -80,6 +80,35 @@ export async function createVision({ base, gpu }) {
     return next;
   }
 
+  // the hand's own skin colour, read from this same picture at the palm and finger roots
+  const CW = 96, CH = 72;
+  const cc = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(CW, CH)
+    : Object.assign(document.createElement('canvas'), { width: CW, height: CH });
+  const cctx = cc.getContext('2d', { willReadFrequently: true });
+  const toLin = (v) => v / 255;
+  function handColours(frame, hands) {
+    if (!hands.length) return;
+    cctx.drawImage(frame, 0, 0, CW, CH);
+    const px = cctx.getImageData(0, 0, CW, CH).data;
+    for (const h of hands) {
+      const P = h.pts, ys = [], cbs = [], crs = [];
+      // palm centre and the middle of each finger root to the wrist: skin even when fingers bend
+      const spots = [[0, 9, 0.5], [0, 5, 0.6], [0, 13, 0.6], [0, 17, 0.6], [5, 17, 0.5], [9, 9, 0]];
+      for (const [a, b, f] of spots) {
+        const u = P[a * 2] + (P[b * 2] - P[a * 2]) * f, v = P[a * 2 + 1] + (P[b * 2 + 1] - P[a * 2 + 1]) * f;
+        const x = Math.round(u * (CW - 1)), y = Math.round(v * (CH - 1));
+        if (x < 0 || y < 0 || x >= CW || y >= CH) continue;
+        const i = (y * CW + x) * 4, r = toLin(px[i]), g = toLin(px[i + 1]), bl = toLin(px[i + 2]);
+        ys.push(0.299 * r + 0.587 * g + 0.114 * bl);
+        cbs.push(0.5 - 0.1687 * r - 0.3313 * g + 0.5 * bl);
+        crs.push(0.5 + 0.5 * r - 0.4187 * g - 0.0813 * bl);
+      }
+      if (ys.length < 3) continue;
+      const med = (a) => a.sort((x, y) => x - y)[a.length >> 1]; // median: one spot on the background does not matter
+      h.colour = [med(ys), med(cbs), med(crs)];
+    }
+  }
+
   let lastStamp = 0;
   const ema = (old, v) => (old ? old * 0.8 + v * 0.2 : v);
   const ms = { hand: 0, det: 0, motion: 0 };
@@ -100,6 +129,7 @@ export async function createVision({ base, gpu }) {
       const g = res.gestures && res.gestures[i] && res.gestures[i][0];
       out.hands.push({ pts: flat, x0, x1, y0, y1, gesture: g ? g.categoryName : 'None', score: g ? g.score : 0 });
     });
+    handColours(frame, out.hands);
     let t1 = performance.now(); ms.hand = ema(ms.hand, t1 - t0);
     const b = motion(frame, stamp / 1000, q, out.hands);
     if (b) { out.blobs = b; const t2 = performance.now(); ms.motion = ema(ms.motion, t2 - t1); t1 = t2; }

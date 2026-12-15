@@ -156,7 +156,8 @@ void main() {
       if (videoReady > 0.5 && vuv.x >= 0.0 && vuv.x <= 1.0 && vuv.y >= 0.0 && vuv.y <= 1.0) {
         cam = texture2D(videoTex, vuv).rgb;
       }
-      col = mix(cam, scene.rgb, scene.a);
+      // the eye picture is drawn over a clear background, so its colors already carry their alpha
+      col = cam * (1.0 - scene.a) + scene.rgb;
     } else {
       col = scene.rgb;
     }

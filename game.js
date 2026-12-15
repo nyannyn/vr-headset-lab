@@ -1,7 +1,7 @@
 // 魔法對戰：hand seals seen by the back camera and spoken spell words both cast spells.
 // Runs on top of the camera passthrough view from headset.js (window.__lab).
-import { SPELLS, VOICE_LANG } from './spells.js?v=1215-1622';
-import { matchSpell } from './voice.js?v=1215-1622';
+import { SPELLS, VOICE_LANG } from './spells.js?v=1215-1625';
+import { matchSpell } from './voice.js?v=1215-1625';
 
 const LAB = window.__lab;
 const { THREE, scene, head } = LAB;
@@ -145,11 +145,11 @@ function fly(sp, from, dir, dist, hitTest, onArrive) {
 }
 
 // ---------- HUD drawn on a canvas that floats in front of both eyes ----------
-const hudCanvas = document.createElement('canvas'); hudCanvas.width = 1024; hudCanvas.height = 420;
+const hudCanvas = document.createElement('canvas'); hudCanvas.width = 1024; hudCanvas.height = 150;
 const hudTex = new THREE.CanvasTexture(hudCanvas); hudTex.colorSpace = THREE.SRGBColorSpace;
-const hud = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 0.51),
+const hud = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.117),
   new THREE.MeshBasicMaterial({ map: hudTex, transparent: true, depthTest: false, depthWrite: false }));
-hud.position.set(0, -0.55, -1.5); hud.renderOrder = 10; hud.visible = false;
+hud.position.set(0, -0.62, -1.5); // small strip low in the view, out of the way hud.renderOrder = 10; hud.visible = false;
 head.add(hud);
 
 const bigCanvas = document.createElement('canvas'); bigCanvas.width = 1024; bigCanvas.height = 160;
@@ -170,37 +170,32 @@ function shout(text, color = '#fff', secs = 1.2) {
 
 const flash = new THREE.Mesh(new THREE.PlaneGeometry(4, 4),
   new THREE.MeshBasicMaterial({ color: 0xff0000, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
-flash.position.set(0, 0, -0.6); flash.renderOrder = 9; head.add(flash);
+flash.position.set(0, 0, -0.6); flash.renderOrder = 9; flash.visible = false; head.add(flash);
 
 function bar(g, x, y, w, h, frac, color, label) {
-  g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(x, y, w, h);
+  g.fillStyle = '#20263d'; g.fillRect(x, y, w, h);
   g.fillStyle = color; g.fillRect(x + 3, y + 3, Math.max(0, (w - 6) * frac), h - 6);
-  g.fillStyle = '#fff'; g.font = '600 30px -apple-system, "PingFang TC", sans-serif'; g.textBaseline = 'middle';
+  g.fillStyle = '#fff'; g.font = '700 32px -apple-system, "PingFang TC", sans-serif'; g.textBaseline = 'middle';
   g.fillText(label, x + 12, y + h / 2 + 1);
 }
 let hudDirty = true;
 function drawHud() {
   const g = hudCanvas.getContext('2d');
-  g.clearRect(0, 0, 1024, 420);
-  g.fillStyle = 'rgba(10,14,30,0.55)'; g.beginPath(); g.roundRect(0, 0, 1024, 420, 28); g.fill();
-  bar(g, 24, 20, 470, 48, G.hp / MAX_HP, '#e74c3c', `我 ${Math.round(G.hp)}`);
-  bar(g, 24, 76, 470, 36, G.mp / MAX_MP, '#3d7bff', `魔力 ${Math.floor(G.mp)}`);
+  g.clearRect(0, 0, 1024, 150);
+  g.fillStyle = '#0c1020'; g.beginPath(); g.roundRect(0, 0, 1024, 150, 22); g.fill();
   const foe = G.net ? G.foeHp : G.dummy ? G.dummy.hp : null;
-  const foeLabel = G.net ? (G.net.connected ? '對手' : '等待對手…') : '練習靶';
-  if (foe !== null || G.net) bar(g, 530, 20, 470, 48, (foe ?? MAX_HP) / MAX_HP, '#f39c12', `${foeLabel} ${foe !== null ? Math.round(foe) : ''}`);
-  if (now() < G.shieldUntil) { g.fillStyle = '#9cc4ff'; g.font = '700 30px -apple-system, sans-serif'; g.fillText('🛡 護盾中', 540, 96); }
-
-  g.font = '600 30px -apple-system, "PingFang TC", sans-serif'; g.fillStyle = '#cfe0ff'; g.textBaseline = 'middle';
-  g.fillText(`手印：${G.seals.map((s) => s.seal).join(' → ') || '—'}`, 24, 152);
-  g.fillStyle = '#8fa3c8'; g.fillText(`看到：${G.sealSeen || '—'}`, 700, 152);
-  g.fillStyle = '#cfe0ff';
-  g.fillText(`聽到：${G.heard ? G.heard.slice(-22) : '—'}`, 24, 204);
-  g.fillStyle = '#ffd36b';
-  if (now() < G.msgUntil) g.fillText(G.msg, 24, 256);
-  g.fillStyle = '#8fa3c8'; g.font = '500 24px -apple-system, "PingFang TC", sans-serif';
-  g.fillText(G.gestureStatus, 24, 316);
-  g.fillText(G.voiceStatus, 24, 352);
-  if (G.net) g.fillText(G.net.status, 24, 388);
+  const foeLabel = G.net ? (G.net.connected ? '對手' : '等對手') : '練習靶';
+  bar(g, 14, 12, 330, 56, G.hp / MAX_HP, '#e74c3c', `我 ${Math.round(G.hp)}`);
+  bar(g, 352, 12, 320, 56, G.mp / MAX_MP, '#3d7bff', `魔力 ${Math.floor(G.mp)}`);
+  bar(g, 680, 12, 330, 56, (foe ?? MAX_HP) / MAX_HP, '#f39c12', `${foeLabel} ${foe !== null ? Math.round(foe) : ''}`);
+  g.textBaseline = 'middle'; g.font = '600 34px -apple-system, "PingFang TC", sans-serif';
+  const problem = [G.gestureStatus, G.voiceStatus, G.net && !G.net.connected ? G.net.status : '']
+    .find((t) => /失敗|沒有|需要|出錯|點一下|不能/.test(t || ''));
+  let line, color = '#cfe0ff';
+  if (now() < G.msgUntil) { line = G.msg; color = '#ffd36b'; }
+  else if (problem) { line = problem; color = '#ff9b8a'; }
+  else line = `${now() < G.shieldUntil ? '🛡 ' : ''}手印 ${G.seals.map((x) => x.seal).join('→') || G.sealSeen || '—'}　聽到 ${G.heard ? G.heard.slice(-14) : '—'}`;
+  g.fillStyle = color; g.fillText(line, 22, 112);
   hudTex.needsUpdate = true; hudDirty = false;
 }
 function say(text, secs = 2) { G.msg = text; G.msgUntil = now() + secs; hudDirty = true; }
@@ -257,7 +252,7 @@ function raiseShield(sp) {
 }
 
 // something flying at me; damage when it arrives unless the shield is up
-function incoming(sp, fromPos) {
+function incoming(sp, fromPos, damage = sp.damage) {
   const target = headPos().add(new THREE.Vector3(0, -0.1, 0));
   const start = fromPos || headPos().addScaledVector(forward(), 6);
   const dir = target.clone().sub(start).normalize();
@@ -266,8 +261,8 @@ function incoming(sp, fromPos) {
       burst(p, 0xcfe2ff, 18); beep('block'); say(`擋住了 ${sp.name}`); sendNet({ t: 'blocked', id: sp.id });
     } else {
       burst(p, sp.color, 10); beep('hit');
-      G.hp = Math.max(0, G.hp - sp.damage); hudDirty = true;
-      flash.material.opacity = 0.35;
+      G.hp = Math.max(0, G.hp - damage); hudDirty = true;
+      flash.material.opacity = 0.3; flash.visible = true;
       sendNet({ t: 'hp', hp: G.hp });
       if (G.hp <= 0) knockedOut();
     }
@@ -294,9 +289,9 @@ function makeDummy() {
   addEffect(grp, () => {
     grp.position.y = 1.6 + Math.sin(now() * 1.3) * 0.12;
     if (d.hp > 0 && now() > d.nextShot) {
-      d.nextShot = now() + 6 + Math.random() * 3;
+      d.nextShot = now() + 9 + Math.random() * 4;
       say('練習靶要攻擊了！開盾擋擋看', 2.5);
-      setTimeout(() => incoming(byId.fire, grp.position.clone()), 900);
+      setTimeout(() => incoming(byId.fire, grp.position.clone(), 8), 900);
     }
     return true;
   });
@@ -341,6 +336,10 @@ function gestureTick() {
     const stamp = Math.max(lastStamp + 1, performance.now()); lastStamp = stamp;
     const res = gest.rec.recognizeForVideo(v, stamp);
     let best = null;
+    LAB.hands = (res.landmarks || []).map((pts) => ({
+      x0: Math.min(...pts.map((p) => p.x)), x1: Math.max(...pts.map((p) => p.x)),
+      y0: Math.min(...pts.map((p) => p.y)), y1: Math.max(...pts.map((p) => p.y)), t: now(),
+    }));
     for (const hand of res.gestures || []) {
       const c = hand[0];
       if (c && SEAL_OF[c.categoryName] && c.score > 0.55 && (!best || c.score > best.score)) best = c;
@@ -479,7 +478,7 @@ LAB.onFrame.push((t, dt) => {
     if (!e.update(dt)) { e.parent.remove(e.obj); effects.splice(i, 1); }
   }
   if (G.mp < MAX_MP) { G.mp = Math.min(MAX_MP, G.mp + MP_PER_SEC * dt); }
-  if (flash.material.opacity > 0) flash.material.opacity = Math.max(0, flash.material.opacity - dt * 1.2);
+  if (flash.visible) { flash.material.opacity = Math.max(0, flash.material.opacity - dt * 1.2); flash.visible = flash.material.opacity > 0; }
   if (big.visible && now() > bigUntil) big.visible = false;
   hudTimer += dt;
   if (hudTimer > 0.12 && (hudDirty || G.mp < MAX_MP)) { hudTimer = 0; drawHud(); }

@@ -50,7 +50,8 @@ const ITEMS = {
   bird: ['🐦', '飛鳥', '生物', 1, ''],
 };
 const MOVING = ['❓', '未知的移動物體', '移動中', 1, ''];
-const MAX_LABELS = 6;
+const MAX_LABELS = 3;     // at most this many tags at once
+const MIN_SCORE = 0.55;   // how sure the detector must be (person needs more, see below)
 const LABEL_DIST = 2.0; // meters in front of the head where tags float
 
 const state = {
@@ -81,10 +82,10 @@ function drawPlate(canvas, info, moving) {
   const W = canvas.width, H = canvas.height;
   g.clearRect(0, 0, W, H);
   const bh = H - 26;
-  g.fillStyle = 'rgba(12,14,28,0.78)';
+  g.fillStyle = 'rgba(12,14,28,0.92)';
   g.beginPath(); g.roundRect(4, 4, W - 8, bh - 4, 18); g.fill();
   g.lineWidth = 4; g.strokeStyle = r.color; g.stroke();
-  g.fillStyle = 'rgba(12,14,28,0.78)';
+  g.fillStyle = 'rgba(12,14,28,0.92)';
   g.beginPath(); g.moveTo(W / 2 - 16, bh - 1); g.lineTo(W / 2 + 16, bh - 1); g.lineTo(W / 2, H - 2); g.closePath(); g.fill();
   g.strokeStyle = r.color; g.beginPath(); g.moveTo(W / 2 - 16, bh); g.lineTo(W / 2, H - 2); g.lineTo(W / 2 + 16, bh); g.stroke();
   g.textBaseline = 'middle';
@@ -102,7 +103,7 @@ function makeLabel(key, info) {
   const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, opacity: 0 }));
   sprite.center.set(0.5, 0); // bottom tip sits on the object
-  const h = 0.2; sprite.scale.set(h * canvas.width / canvas.height, h, 1);
+  const h = 0.13; sprite.scale.set(h * canvas.width / canvas.height, h, 1);
   sprite.renderOrder = 8;
   scene.add(sprite);
   const L = { key, info, canvas, tex, sprite, target: new THREE.Vector3(), seen: 0, moving: false, drawnMoving: null, born: now() };
@@ -155,7 +156,7 @@ function motionTick() {
   const old = prevGrey; prevGrey = grey;
   if (!old || turned) { blobs = []; return; }
   const mask = new Uint8Array(MW * MH); let count = 0;
-  for (let i = 0; i < grey.length; i++) if (Math.abs(grey[i] - old[i]) > 28) { mask[i] = 1; count++; }
+  for (let i = 0; i < grey.length; i++) if (Math.abs(grey[i] - old[i]) > 45) { mask[i] = 1; count++; }
   if (count > MW * MH * 0.3) { blobs = []; return; } // light change or camera shake
   const found = [], stack = [];
   for (let s = 0; s < mask.length; s++) {
@@ -171,10 +172,18 @@ function motionTick() {
         mask[j] = 2; stack.push(j);
       }
     }
-    if (n >= 10) found.push({ n, x0: x0 / MW, x1: (x1 + 1) / MW, y0: y0 / MH, y1: (y1 + 1) / MH });
+    const fill = n / ((x1 - x0 + 1) * (y1 - y0 + 1)); // thin edges from a shaky phone are sparse
+    if (n >= 40 && fill > 0.3 && y1 < MH - 4) found.push({ n, x0: x0 / MW, x1: (x1 + 1) / MW, y0: y0 / MH, y1: (y1 + 1) / MH });
   }
-  blobs = found.sort((a, b) => b.n - a.n).slice(0, 3);
-  blobs.q = q;
+  // keep only blobs that stay in about the same place for 3 checks in a row
+  const next = [];
+  for (const b of found.sort((a, c) => c.n - a.n).slice(0, 3)) {
+    const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+    if (handNear(b)) continue;
+    const prev = blobs.find((p) => Math.hypot(p.cx - cx, p.cy - cy) < 0.12);
+    next.push({ ...b, cx, cy, hits: prev ? prev.hits + 1 : 1 });
+  }
+  blobs = next; blobs.q = q;
 }
 
 // ---------- object detector ----------
@@ -186,7 +195,7 @@ async function loadDetector() {
     const files = await FilesetResolver.forVisionTasks(new URL('./vendor/mediapipe/wasm', location.href).href);
     state.det = await ObjectDetector.createFromOptions(files, {
       baseOptions: { modelAssetPath: new URL('./vendor/mediapipe/efficientdet_lite0.tflite', location.href).href, delegate: 'CPU' },
-      runningMode: 'VIDEO', scoreThreshold: 0.4, maxResults: 6,
+      runningMode: 'VIDEO', scoreThreshold: MIN_SCORE, maxResults: 5,
     });
     LAB.toast('物件辨識準備好了：看到食物或會動的東西會標名牌', 2500);
   } catch (err) {
@@ -196,6 +205,7 @@ async function loadDetector() {
   state.loading = false;
 }
 let lastStamp = 0;
+const seenBefore = new Map(); // kind -> where it was last round, to confirm a detection twice before showing it
 function detectTick() {
   const q = head.quaternion.clone();
   const t0 = performance.now();
@@ -205,21 +215,40 @@ function detectTick() {
   const took = (performance.now() - t0) / 1000;
   state.interval = Math.min(1.5, Math.max(0.5, took * 5)); // leave time for hand seals
   const W = video.videoWidth, H = video.videoHeight;
-  const used = new Set();
-  const freshBlobs = blobs.slice();
+  const used = new Set(), kinds = new Set(), confirmed = new Map();
+  const freshBlobs = blobs.filter((m) => m.hits >= 3);
+  const cands = [];
   for (const d of dets) {
     const c = d.categories && d.categories[0];
     if (!c || !ITEMS[c.categoryName]) continue;
     const b = d.boundingBox;
     const box = { x0: b.originX / W, x1: (b.originX + b.width) / W, y0: b.originY / H, y1: (b.originY + b.height) / H };
+    const area = (box.x1 - box.x0) * (box.y1 - box.y0);
+    if (c.categoryName === 'person' && (c.score < 0.7 || area < 0.15 || handNear(box))) continue; // not the player's own arm
+    if (area > 0.6) continue; // fills the whole view: usually a wrong guess
+    cands.push({ key: c.categoryName, score: c.score, box });
+  }
+  cands.sort((a, b) => ITEMS[b.key][3] - ITEMS[a.key][3] || b.score - a.score);
+  for (const { key, box } of cands) {
+    if (kinds.has(key)) continue; // one tag per kind
+    const cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
+    confirmed.set(key, { cx, cy });
+    const prev = seenBefore.get(key);
+    const already = state.labels.some((L) => L.key === key);
+    if (!already && !(prev && Math.hypot(prev.cx - cx, prev.cy - cy) < 0.2)) continue; // wait for a second sighting
+    kinds.add(key);
     const i = freshBlobs.findIndex((m) => overlap(m, box));
     const moving = i >= 0; if (moving) freshBlobs.splice(i, 1);
-    place(c.categoryName, ITEMS[c.categoryName], anchorWorld((box.x0 + box.x1) / 2, box.y0, q), moving, used);
+    place(key, ITEMS[key], anchorWorld(cx, box.y0, q), moving, used);
   }
-  for (const m of freshBlobs) {
-    if (m.n < 16) continue;
-    place('moving', MOVING, anchorWorld((m.x0 + m.x1) / 2, m.y0, blobs.q || q), true, used);
-  }
+  seenBefore.clear(); confirmed.forEach((v, k) => seenBefore.set(k, v));
+  const m = freshBlobs[0]; // at most one unknown moving thing
+  if (m && used.size < MAX_LABELS) place('moving', MOVING, anchorWorld(m.cx, m.y0, blobs.q || q), true, used);
+}
+// the player's own hands (boxes come from the hand-sign recognizer in game.js)
+function handNear(b) {
+  const hands = (LAB.hands || []).filter((h) => now() - h.t < 0.6);
+  return hands.some((h) => b.x1 > h.x0 - 0.08 && b.x0 < h.x1 + 0.08 && b.y1 > h.y0 - 0.08 && b.y0 < h.y1 + 0.08);
 }
 function overlap(a, b) {
   const w = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), h = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);

@@ -43,6 +43,21 @@
     #toast { position: fixed; top: auto; bottom: 40px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.75); padding: 8px 14px;
       border-radius: 8px; font-size: 14px; z-index: 30; display: none; }
   </style>
+  <script>
+    // show script errors on screen, so problems on the phone are visible without a computer
+    (function () {
+      function show(msg) {
+        var d = document.getElementById('errBox');
+        if (!d) { d = document.createElement('div'); d.id = 'errBox';
+          d.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99;background:#b00020;color:#fff;font:13px/1.4 -apple-system,sans-serif;padding:8px 10px;border-radius:8px;white-space:pre-wrap';
+          document.body.appendChild(d); }
+        d.textContent = '程式錯誤：' + msg;
+      }
+      addEventListener('error', function (e) { show((e.message || e.type) + (e.filename ? '\n' + e.filename.split('/').pop() + ':' + e.lineno : '')); }, true);
+      addEventListener('unhandledrejection', function (e) { show(String(e.reason && e.reason.message || e.reason)); });
+      setTimeout(function () { if (!window.__headsetReady) show('畫面程式沒有啟動（可能是瀏覽器不支援 WebGL 或檔案沒載入）'); }, 6000);
+    })();
+  </script>
   <script type="importmap">
     { "imports": { "three": "./vendor/three/three.module.min.js" } }
   </script>

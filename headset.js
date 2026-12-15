@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {
   DEFAULTS, PHONE_PRESETS, SLIDERS, screenLayout, cameraTanHalf, VERTEX_SHADER, FRAGMENT_SHADER,
-} from './optics.mjs';
+} from './optics.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'vr-headset-params';
@@ -363,3 +363,4 @@ function frame() {
   requestAnimationFrame(frame);
 }
 frame();
+window.__headsetReady = true;

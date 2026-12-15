@@ -106,7 +106,11 @@ uniform sampler2D rightTex;
 uniform sampler2D videoTex;
 uniform sampler2D uiLeft;
 uniform sampler2D uiRight;
-uniform sampler2D handMask;
+uniform vec2 handPts[42];
+uniform vec4 handBox[2];
+uniform vec2 handWid[2];
+uniform float handCount;
+uniform float camAspect;
 uniform float useUi;
 uniform vec2 screenPx;
 uniform float pxPerMmDev;
@@ -122,6 +126,58 @@ uniform vec2 camTanHalf;
 uniform vec2 camShift;
 uniform float showCenters;
 varying vec2 vUv;
+
+// how much a camera colour looks like skin (YCbCr test), 0..1 with soft edges
+float skinLike(vec3 lin) {
+  vec3 c = pow(max(lin, vec3(0.0)), vec3(1.0 / 2.2));
+  float y = dot(c, vec3(0.299, 0.587, 0.114));
+  float cb = 0.5 - 0.1687 * c.r - 0.3313 * c.g + 0.5 * c.b;
+  float cr = 0.5 + 0.5 * c.r - 0.4187 * c.g - 0.0813 * c.b;
+  return smoothstep(0.525, 0.545, cr) * (1.0 - smoothstep(0.66, 0.69, cr))
+       * smoothstep(0.27, 0.30, cb) * (1.0 - smoothstep(0.50, 0.53, cb))
+       * smoothstep(0.12, 0.2, y);
+}
+
+float segD(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a, ba = b - a;
+  return length(pa - ba * clamp(dot(pa, ba) / max(dot(ba, ba), 1e-8), 0.0, 1.0));
+}
+// how much of the player's hand covers this camera-picture point (0..1), drawn from the 21 tracked points
+#define HP(i) (handPts[h * 21 + i] * vec2(camAspect, 1.0))
+float handCover(vec2 uv) {
+  float cover = 0.0;
+  for (int h = 0; h < 2; h++) {
+    if (float(h) + 0.5 > handCount) break;
+    vec4 bx = handBox[h];
+    if (uv.x < bx.x || uv.y < bx.y || uv.x > bx.z || uv.y > bx.w) continue;
+    vec2 p = vec2(uv.x * camAspect, uv.y);
+    float d = 1e3;
+    d = min(d, segD(p, HP(0), HP(1)));
+    d = min(d, segD(p, HP(1), HP(2)));
+    d = min(d, segD(p, HP(2), HP(3)));
+    d = min(d, segD(p, HP(3), HP(4)));
+    d = min(d, segD(p, HP(5), HP(6)));
+    d = min(d, segD(p, HP(6), HP(7)));
+    d = min(d, segD(p, HP(7), HP(8)));
+    d = min(d, segD(p, HP(9), HP(10)));
+    d = min(d, segD(p, HP(10), HP(11)));
+    d = min(d, segD(p, HP(11), HP(12)));
+    d = min(d, segD(p, HP(13), HP(14)));
+    d = min(d, segD(p, HP(14), HP(15)));
+    d = min(d, segD(p, HP(15), HP(16)));
+    d = min(d, segD(p, HP(17), HP(18)));
+    d = min(d, segD(p, HP(18), HP(19)));
+    d = min(d, segD(p, HP(19), HP(20)));
+    float fingers = 1.0 - smoothstep(handWid[h].x * 0.9, handWid[h].x * 1.4, d);
+    // palm: wrist to the knuckles; forearm: past the wrist, away from the fingers
+    float dp = min(segD(p, HP(0), HP(9)), min(segD(p, HP(5), HP(17)), min(segD(p, HP(0), HP(5)), segD(p, HP(0), HP(17)))));
+    vec2 arm = HP(0) + (HP(0) - HP(9)) * 3.0;
+    float da = segD(p, HP(0), arm);
+    float palm = 1.0 - smoothstep(handWid[h].y * 0.9, handWid[h].y * 1.4, min(dp, da));
+    cover = max(cover, max(fingers, palm));
+  }
+  return cover;
+}
 
 vec2 lensDistort(vec2 t) {
   float r2 = dot(t, t);
@@ -165,8 +221,11 @@ void main() {
       // the eye picture is drawn over a clear background, so its colors already carry their alpha
       col = cam * (1.0 - scene.a) + scene.rgb;
       // the player's own hand stays in front of 3D things (mask drawn from the hand tracker, in camera-picture space)
-      if (videoReady > 0.5 && vuv.x >= 0.0 && vuv.x <= 1.0 && vuv.y >= 0.0 && vuv.y <= 1.0) {
-        col = mix(col, cam, texture2D(handMask, vuv).r);
+      // only where a 3D thing is drawn over a hand: everywhere else this costs nothing
+      if (handCount > 0.5 && scene.a > 0.004 && videoReady > 0.5) {
+        // the tracker says a hand is here AND the pixel looks like skin, so the edge follows the real hand
+        float near = handCover(vuv);
+        if (near > 0.01) col = mix(col, cam, near * skinLike(cam));
       }
     } else {
       col = scene.rgb;

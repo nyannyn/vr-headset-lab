@@ -1,7 +1,7 @@
 // 魔法對戰：hand seals seen by the back camera and spoken spell words both cast spells.
 // Runs on top of the camera passthrough view from headset.js (window.__lab).
-import { SPELLS, VOICE_LANG } from './spells.js?v=1215-1633';
-import { matchSpell } from './voice.js?v=1215-1633';
+import { SPELLS, VOICE_LANG } from './spells.js?v=1215-1654';
+import { matchSpell } from './voice.js?v=1215-1654';
 
 const LAB = window.__lab;
 const { THREE, scene, head } = LAB;
@@ -56,7 +56,7 @@ function addStartUi() {
       </select></div>
     <table style="width:100%;font-size:13px;border-collapse:collapse;margin-top:6px">
       <tr style="color:#9ab"><td>法術</td><td>手印</td><td>可以唸</td></tr>
-      ${SPELLS.map((s) => `<tr><td style="padding:3px 0">${s.name}</td><td>${s.seals.join(' → ')}</td>
+      ${SPELLS.map((s) => `<tr><td style="padding:3px 0">${s.name}</td><td>${s.seals.length ? s.seals.join(' → ') : '握拳往前推（或握住 0.8 秒）'}</td>
         <td style="color:#cde">${s.voice.slice(0, 3).join('、')}…</td></tr>`).join('')}
     </table>
     <div class="note" style="font-size:12px;color:#9ab;margin-top:6px">
@@ -206,12 +206,17 @@ function drawHud() {
   bar(g, 352, 12, 320, 56, G.mp / MAX_MP, '#3d7bff', `魔力 ${Math.floor(G.mp)}`);
   bar(g, 680, 12, 330, 56, (foe ?? MAX_HP) / MAX_HP, '#f39c12', `${foeLabel} ${foe !== null ? Math.round(foe) : ''}`);
   g.textBaseline = 'middle'; g.font = '600 34px -apple-system, "PingFang TC", sans-serif';
+  G.gestureStatus = visionStatus();
   const problem = [G.gestureStatus, G.voiceStatus, G.net && !G.net.connected ? G.net.status : '']
     .find((t) => /失敗|沒有|需要|出錯|點一下|不能/.test(t || ''));
   let line, color = '#cfe0ff';
   if (now() < G.msgUntil) { line = G.msg; color = '#ffd36b'; }
   else if (problem) { line = problem; color = '#ff9b8a'; }
-  else line = `${now() < G.shieldUntil ? '🛡 ' : ''}手印 ${G.seals.map((x) => x.seal).join('→') || G.sealSeen || '—'}　聽到 ${G.heard ? G.heard.slice(-14) : '—'}`;
+  else if (G.seals.length && now() - G.seals.at(-1).t < SEQ_SECS) {
+    // seal progress: what was made, then what comes next
+    line = `${G.seals.map((x) => x.seal + '✓').join('→')}　下一個：${nextHints().join('　') || '沒有這個組合，重來'}`;
+    color = '#7dffb0';
+  } else line = `${now() < G.shieldUntil ? '🛡 ' : ''}${G.powerUntil > now() ? '⚡×2 ' : ''}手印 ${G.sealSeen || '—'}　聽到 ${G.heard ? G.heard.slice(-14) : '—'}`;
   const inv = Object.entries(LAB.inventory || {}).slice(-4).map(([icon, n]) => `${icon}${n}`).join(' ');
   const bag = inv || G.xp ? `🎒${inv}${G.xp ? ` ✨${G.xp}` : ''}` : '';
   g.textAlign = 'right'; g.fillStyle = '#ffd36b'; g.fillText(bag, 1002, 112, 330); g.textAlign = 'left';
@@ -225,7 +230,10 @@ function cast(sp, how) {
   if (G.hp <= 0) return;
   if (G.mp < sp.cost) { say(`魔力不夠（${sp.name} 要 ${sp.cost}）`); return; }
   G.mp -= sp.cost; hudDirty = true;
-  shout(sp.name, '#' + new THREE.Color(sp.color).getHexString());
+  const power = sp.kind === 'attack' && now() < G.powerUntil; // milk or a drink: this attack hits twice as hard
+  if (power) G.powerUntil = 0;
+  const dmg = sp.damage * (power ? 2 : 1);
+  shout(power ? `⚡${sp.name} ×2` : sp.name, '#' + new THREE.Color(sp.color).getHexString());
   say(`${how === 'voice' ? '唸咒' : '結印'}：${sp.name}`);
   beep(sp.kind === 'heal' ? 'heal' : 'cast');
   if (sp.kind === 'attack') {
@@ -234,7 +242,7 @@ function cast(sp, how) {
     const d = G.dummy;
     fly(sp, from, dir, 7, d && d.placed ? (p) => p.distanceTo(d.center()) < 0.22 : null, (p) => {
       burst(p, sp.color);
-      if (d && d.placed && p.distanceTo(d.center()) < 0.3) hitDummy(sp.damage);
+      if (d && d.placed && p.distanceTo(d.center()) < 0.3) hitDummy(dmg);
     });
   } else if (sp.kind === 'shield') {
     raiseShield(sp);
@@ -248,7 +256,7 @@ function cast(sp, how) {
     }
     sendNet({ t: 'hp', hp: G.hp });
   }
-  sendNet({ t: 'cast', id: sp.id });
+  sendNet({ t: 'cast', id: sp.id, dmg });
 }
 
 let shieldObj = null;
@@ -282,7 +290,7 @@ function incoming(sp, fromPos, damage = sp.damage) {
     } else {
       burst(p, sp.color, 10); beep('hit');
       G.hp = Math.max(0, G.hp - damage); hudDirty = true;
-      flash.material.opacity = 0.3; flash.visible = true;
+      flash.material.color.set(0xff0000); flash.material.opacity = 0.3; flash.visible = true;
       sendNet({ t: 'hp', hp: G.hp });
       if (G.hp <= 0) knockedOut();
     }
@@ -416,96 +424,73 @@ function hitDummy(dmg) {
   }
 }
 
-// ---------- hand seals with the camera (MediaPipe gesture recognizer) ----------
-const gest = { rec: null, cand: '', count: 0, none: 0, last: '', lastT: 0, busy: false };
-async function startGestures() {
-  try {
-    const { FilesetResolver, GestureRecognizer } = await import('./vendor/mediapipe/vision_bundle.js');
-    const files = await FilesetResolver.forVisionTasks(new URL('./vendor/mediapipe/wasm', location.href).href);
-    gest.rec = await GestureRecognizer.createFromOptions(files, {
-      baseOptions: { modelAssetPath: new URL('./vendor/mediapipe/gesture_recognizer.task', location.href).href, delegate: 'CPU' },
-      runningMode: 'VIDEO', numHands: 2,
-      minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5,
-    });
-    G.gestureStatus = '手印辨識：準備好了，把手舉到眼鏡前面';
-  } catch (err) {
-    console.warn(err);
-    G.gestureStatus = '手印辨識載入失敗：' + (err.message || err);
-  }
-  hudDirty = true;
-  setInterval(gestureTick, 90);
+// ---------- hand seals with the camera (vision.js runs the recognizer off the main thread) ----------
+const V = LAB.vision;
+const gest = { cand: '', candT: 0, last: '', noneT: 0, fistT: 0, fistSize: [], punchT: 0 };
+const SEAL_HOLD = 0.18;   // a seal counts once it is held this long
+const SEQ_SECS = 4;       // a whole seal sequence must be done within this many seconds
+const PUNCH = SPELLS.find((sp) => sp.gesture === 'punch');
+function startGestures() {
+  V.wantHands = true; V.start();
 }
-let lastStamp = 0;
-function gestureTick() {
-  const v = LAB.video;
-  if (!G.on || !gest.rec || gest.busy || v.readyState < 2 || !v.videoWidth) return;
-  gest.busy = true;
-  try {
-    const stamp = Math.max(lastStamp + 1, performance.now()); lastStamp = stamp;
-    const res = gest.rec.recognizeForVideo(v, stamp);
-    let best = null;
-    LAB.hands = (res.landmarks || []).map((pts) => ({
-      x0: Math.min(...pts.map((p) => p.x)), x1: Math.max(...pts.map((p) => p.x)),
-      y0: Math.min(...pts.map((p) => p.y)), y1: Math.max(...pts.map((p) => p.y)), t: now(),
-    }));
-    drawHandMask(res.landmarks || []);
-    (res.gestures || []).forEach((hand, i) => {
-      const c = hand[0];
-      if (!c) return;
-      // grab: open hand, then a fist within 0.8 s, near a tag -> collect it
-      if (c.categoryName === 'Open_Palm' && c.score > 0.5) gest.openT = now();
-      if (c.categoryName === 'Closed_Fist' && now() - (gest.openT || 0) < 0.8 && LAB.grabAt) {
-        const h = LAB.hands[i];
-        if (h && LAB.grabAt((h.x0 + h.x1) / 2, (h.y0 + h.y1) / 2)) { gest.openT = 0; gest.skipUntil = now() + 1; }
-      }
-      if (SEAL_OF[c.categoryName] && c.score > 0.55 && (!best || c.score > best.score)) best = c;
-    });
-    if (now() < (gest.skipUntil || 0)) best = null; // a grab is not a hand seal
-    onSealFrame(best ? SEAL_OF[best.categoryName] : '');
-  } catch (err) { console.warn(err); }
-  gest.busy = false;
+function visionStatus() {
+  if (V.state === 'ready') return '手印辨識：準備好了';
+  if (V.state === 'failed') return '手印辨識載入失敗：' + V.error;
+  return '手印辨識載入中…';
 }
-// paint where the hands are (in camera-picture space) so the camera shows through on top of 3D things
-const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
-  [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
-let maskEmptySince = 0, maskDirty = false;
-function drawHandMask(hands) {
-  const c = LAB.handMaskCanvas; if (!c) return;
-  const g = c.getContext('2d'), W = c.width, H = c.height;
-  if (!hands.length) {
-    if (!maskEmptySince) maskEmptySince = now();
-    if (maskDirty && now() - maskEmptySince > 0.25) { g.clearRect(0, 0, W, H); LAB.handMaskChanged(); maskDirty = false; }
-    return;
+V.onHands.push((hands) => {
+  if (!G.on) return;
+  const t = now();
+  let best = null;
+  for (const h of hands) if (SEAL_OF[h.gesture] && h.score > 0.55 && (!best || h.score > best.score)) best = h;
+  if (best) LAB.visionQuietUntil = t + 1.2; // hands first while a seal is being made
+  punchCheck(hands.find((h) => h.gesture === 'Closed_Fist' && h.score > 0.5), t);
+  onSealFrame(best ? SEAL_OF[best.gesture] : '', t);
+});
+// one-move attack: a fist pushed forward (it shrinks in the camera picture), or a fist held still
+function punchCheck(fist, t) {
+  if (!PUNCH) return;
+  if (!fist) { gest.fistT = 0; gest.fistSize = []; return; }
+  const P = fist.pts;
+  const size = Math.hypot(P[0] - P[18], P[1] - P[19]); // wrist to middle knuckle
+  if (!gest.fistT) gest.fistT = t;
+  gest.fistSize = gest.fistSize.filter((s) => t - s.t < 0.45).concat({ t, size });
+  const biggest = Math.max(...gest.fistSize.map((s) => s.size));
+  const pushed = gest.fistSize.length >= 3 && size < biggest * 0.75;
+  const onlyFist = G.seals.every((s) => s.seal === '拳') && t - (G.seals.at(-1)?.t ?? t) < SEQ_SECS;
+  const held = t - gest.fistT > 0.8 && onlyFist;
+  if ((pushed || held) && t - gest.punchT > 0.7) {
+    gest.punchT = t; gest.fistT = t + 0.5; gest.fistSize = [];
+    G.seals = []; cast(PUNCH, pushed ? 'punch' : 'seal');
   }
-  maskEmptySince = 0; maskDirty = true;
-  g.clearRect(0, 0, W, H);
-  g.fillStyle = g.strokeStyle = '#fff'; g.lineCap = g.lineJoin = 'round';
-  for (const pts of hands) {
-    const P = pts.map((p) => [p.x * W, p.y * H]);
-    const size = Math.hypot(P[0][0] - P[9][0], P[0][1] - P[9][1]); // wrist to middle knuckle
-    g.lineWidth = Math.max(4, size * 0.55);
-    g.beginPath(); for (const [a, b] of BONES) { g.moveTo(...P[a]); g.lineTo(...P[b]); } g.stroke();
-    g.beginPath(); [0, 1, 5, 9, 13, 17].forEach((i, k) => (k ? g.lineTo(...P[i]) : g.moveTo(...P[i]))); g.closePath(); g.fill();
-    // the forearm usually continues past the wrist toward the picture edge
-    const dx = P[0][0] - P[9][0], dy = P[0][1] - P[9][1];
-    g.lineWidth = size * 0.9; g.beginPath(); g.moveTo(...P[0]); g.lineTo(P[0][0] + dx * 3, P[0][1] + dy * 3); g.stroke();
-  }
-  LAB.handMaskChanged();
 }
-function onSealFrame(seal) {
+function onSealFrame(seal, t) {
   if (seal !== G.sealSeen) { G.sealSeen = seal; hudDirty = true; }
-  if (!seal) { if (++gest.none >= 3) gest.last = ''; gest.cand = ''; gest.count = 0; return; }
-  gest.none = 0;
-  if (seal === gest.cand) gest.count++; else { gest.cand = seal; gest.count = 1; }
-  if (gest.count === 3 && seal !== gest.last) registerSeal(seal);
+  if (!seal) { if (!gest.noneT) gest.noneT = t; if (t - gest.noneT > 0.25) gest.last = ''; gest.cand = ''; return; }
+  gest.noneT = 0;
+  if (seal !== gest.cand) { gest.cand = seal; gest.candT = t; }
+  if (t - gest.candT >= SEAL_HOLD && seal !== gest.last) registerSeal(seal);
+}
+// what to do next: for each spell whose seals start the way the player has gone so far
+function nextHints() {
+  const seq = G.seals.map((s) => s.seal);
+  const out = [];
+  for (const sp of SPELLS) {
+    if (sp.seals.length < 2) continue;
+    for (let k = Math.min(seq.length, sp.seals.length - 1); k >= 1; k--) {
+      if (sp.seals.slice(0, k).every((x, i) => x === seq[seq.length - k + i])) { out.push(`${sp.seals[k]}＝${sp.name}`); break; }
+    }
+  }
+  if (seq.at(-1) === '拳' && PUNCH) out.push(`推出去＝${PUNCH.name}`);
+  return out.slice(0, 3);
 }
 function registerSeal(seal) {
   const t = now();
   gest.last = seal;
-  G.seals = G.seals.filter((s) => t - s.t < 2.5).concat({ seal, t }).slice(-6);
+  G.seals = G.seals.filter((s) => t - s.t < SEQ_SECS).concat({ seal, t }).slice(-6);
   beep('seal'); hudDirty = true;
   const seq = G.seals.map((s) => s.seal);
-  const hit = [...SPELLS].sort((a, b) => b.seals.length - a.seals.length)
+  const hit = SPELLS.filter((sp) => sp.seals.length >= 2).sort((a, b) => b.seals.length - a.seals.length)
     .find((sp) => sp.seals.length <= seq.length && sp.seals.every((s, i) => s === seq[seq.length - sp.seals.length + i]));
   if (hit) { G.seals = []; cast(hit, 'seal'); }
 }
@@ -591,7 +576,8 @@ function onNet(m) {
   if (!m || typeof m !== 'object') return;
   const sp = byId[m.id];
   if (m.t === 'cast' && sp) {
-    if (sp.kind === 'attack') { say(`對手放出 ${sp.name}！`); setTimeout(() => incoming(sp), 150); }
+    const dmg = Number.isFinite(m.dmg) ? Math.max(0, Math.min(sp.damage * 2, m.dmg)) : sp.damage;
+    if (sp.kind === 'attack') { say(`對手放出 ${sp.name}！`); setTimeout(() => incoming(sp, null, dmg), 150); }
     else say(`對手用了 ${sp.name}`);
   } else if (m.t === 'hp' && typeof m.hp === 'number') { G.foeHp = Math.max(0, Math.min(MAX_HP, m.hp)); hudDirty = true; }
   else if (m.t === 'blocked' && sp) say(`你的 ${sp.name} 被擋下了`);
@@ -600,11 +586,15 @@ function onNet(m) {
 
 // ---------- collecting things the camera recognised (labels.js) ----------
 G.xp = 0;
+G.powerUntil = 0; G.regen = []; // regen: [{perSec, until}]
 (LAB.onCollect ||= []).push((eff, info) => {
   if (!G.on) return false;
-  if (eff.hp) G.hp = Math.min(MAX_HP, G.hp + eff.hp);
+  if (eff.hp && eff.hot) G.regen.push({ perSec: eff.hp / eff.hot, until: now() + eff.hot });
+  else if (eff.hp) G.hp = Math.min(MAX_HP, G.hp + eff.hp);
   if (eff.mp) G.mp = Math.min(MAX_MP, G.mp + eff.mp);
   if (eff.xp) G.xp += eff.xp;
+  if (eff.buff === 'power') { G.powerUntil = now() + 15; shout('⚡ 下一招威力 ×2', '#ffd36b', 1.6); }
+  flash.material.color.set(0x7dffb0); flash.material.opacity = 0.22; flash.visible = true; // green: something good
   beep('heal'); say(`收集到 ${info[1]}`); hudDirty = true;
   sendNet({ t: 'hp', hp: G.hp });
   return true;
@@ -642,6 +632,13 @@ LAB.onFrame.push((t, dt) => {
     if (!e.update(dt)) { e.parent.remove(e.obj); effects.splice(i, 1); }
   }
   if (G.mp < MAX_MP) { G.mp = Math.min(MAX_MP, G.mp + MP_PER_SEC * dt); }
+  if (G.regen.length) { // food heals a little every frame for a few seconds
+    const t2 = now();
+    for (const r of G.regen) if (t2 < r.until && G.hp > 0) G.hp = Math.min(MAX_HP, G.hp + r.perSec * dt);
+    G.regen = G.regen.filter((r) => t2 < r.until); hudDirty = true;
+    if (!G.regen.length) sendNet({ t: 'hp', hp: G.hp });
+  }
+  if (G.powerUntil && now() > G.powerUntil) { G.powerUntil = 0; hudDirty = true; }
   if (G.placing && now() > G.placeUntil && surfaceHit()) finishPlacing(); // place it by itself if nobody taps
   if (flash.visible) { flash.material.opacity = Math.max(0, flash.material.opacity - dt * 1.2); flash.visible = flash.material.opacity > 0; }
   if (big.visible && now() > bigUntil) big.visible = false;

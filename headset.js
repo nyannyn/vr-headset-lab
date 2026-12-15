@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {
   DEFAULTS, PHONE_PRESETS, SLIDERS, screenLayout, cameraTanHalf, VERTEX_SHADER, FRAGMENT_SHADER,
-} from './optics.js?v=1215-1633';
+} from './optics.js?v=1215-1654';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'vr-headset-params';
@@ -22,26 +22,30 @@ let mode = 0;
 
 // ---------- renderer and the two eye pictures ----------
 const renderer = new THREE.WebGLRenderer({ antialias: false });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 3));
+// 畫質：螢幕最後一道只需要跟眼睛畫面（1024）差不多細，超過的像素只是多算
+const QUALITY = {
+  std: { dpr: 2, eye: 1024, samples: 4 },
+  eco: { dpr: 1.4, eye: 768, samples: 0 },
+};
+let quality = QUALITY[localStorage.getItem('vr-quality')] ? localStorage.getItem('vr-quality') : 'std';
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY[quality].dpr));
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.appendChild(renderer.domElement);
 
-const EYE_RES = 1024;
 const makeTarget = () => {
-  const rt = new THREE.WebGLRenderTarget(EYE_RES, EYE_RES, { samples: 4 });
+  const Q = QUALITY[quality];
+  const rt = new THREE.WebGLRenderTarget(Q.eye, Q.eye, { samples: Q.samples });
   rt.texture.minFilter = THREE.LinearFilter;
   return rt;
 };
-const rtL = makeTarget();
-const rtR = makeTarget();
+let rtL = makeTarget();
+let rtR = makeTarget();
+const EYE_RES = 1024;
 // a second, lighter pair for HUD and messages (objects on layer 1), drawn over everything including the hand
 const makeUiTarget = () => { const rt = new THREE.WebGLRenderTarget(EYE_RES / 2, EYE_RES / 2); rt.texture.minFilter = THREE.LinearFilter; return rt; };
 const uiL = makeUiTarget();
 const uiR = makeUiTarget();
 const UI_LAYER = 1;
-// hand mask: white where the player's hand is in the camera picture (game.js draws it)
-const handMaskCanvas = document.createElement('canvas'); handMaskCanvas.width = 160; handMaskCanvas.height = 120;
-const handMaskTex = new THREE.CanvasTexture(handMaskCanvas); handMaskTex.minFilter = THREE.LinearFilter;
 
 // the 3D world
 const scene = new THREE.Scene();
@@ -93,7 +97,12 @@ blank.needsUpdate = true;
 
 const uniforms = {
   leftTex: { value: rtL.texture }, rightTex: { value: rtR.texture }, videoTex: { value: blank },
-  uiLeft: { value: uiL.texture }, uiRight: { value: uiR.texture }, handMask: { value: handMaskTex }, useUi: { value: 0 },
+  uiLeft: { value: uiL.texture }, uiRight: { value: uiR.texture }, useUi: { value: 0 },
+  // the player's hands (vision.js): 21 points each in camera-picture coordinates, drawn by the shader
+  handPts: { value: Array.from({ length: 42 }, () => new THREE.Vector2()) },
+  handBox: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+  handWid: { value: [new THREE.Vector2(), new THREE.Vector2()] },
+  handCount: { value: 0 }, camAspect: { value: 4 / 3 },
   screenPx: { value: new THREE.Vector2() }, pxPerMmDev: { value: 1 },
   lensL: { value: new THREE.Vector2() }, lensR: { value: new THREE.Vector2() },
   screenToLens: { value: 39 }, k1: { value: 0 }, k2: { value: 0 }, tanMax: { value: 1 },
@@ -378,13 +387,26 @@ const LAB = window.__lab = {
   onFrame: [], onTap: [],
   get mode() { return mode; },
   get arScale() { return arScale; },
-  UI_LAYER, handMaskCanvas,
-  handMaskChanged() { handMaskTex.needsUpdate = true; },
+  UI_LAYER,
   useUiLayer() { uniforms.useUi.value = 1; },
+  perf: { fps: 0, cpu: 0 },
+  get quality() { return quality; },
+  setQuality(q) {
+    if (!QUALITY[q] || q === quality) return;
+    quality = q; localStorage.setItem('vr-quality', q);
+    rtL.dispose(); rtR.dispose(); rtL = makeTarget(); rtR = makeTarget();
+    uniforms.leftTex.value = rtL.texture; uniforms.rightTex.value = rtR.texture;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY[q].dpr));
+    onResize();
+  },
 };
 
 const clock = new THREE.Clock();
+let fpsN = 0, fpsT = performance.now();
 function frame() {
+  const c0 = performance.now();
+  fpsN++;
+  if (c0 - fpsT > 1000) { LAB.perf.fps = fpsN * 1000 / (c0 - fpsT); fpsN = 0; fpsT = c0; }
   const t = clock.getElapsedTime();
   updateHead();
   cube.rotation.set(t * 0.6, t * 0.8, 0);
@@ -405,6 +427,8 @@ function frame() {
     renderer.setRenderTarget(null);
   }
   renderer.render(quadScene, quadCam);
+  const c1 = performance.now() - c0; // JavaScript time on this thread for this frame
+  LAB.perf.cpu = LAB.perf.cpu ? LAB.perf.cpu * 0.95 + c1 * 0.05 : c1;
   requestAnimationFrame(frame);
 }
 frame();

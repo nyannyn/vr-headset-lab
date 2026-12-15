@@ -188,6 +188,7 @@ async function loadDetector() {
       baseOptions: { modelAssetPath: new URL('./vendor/mediapipe/efficientdet_lite0.tflite', location.href).href, delegate: 'CPU' },
       runningMode: 'VIDEO', scoreThreshold: 0.4, maxResults: 6,
     });
+    LAB.toast('物件辨識準備好了：看到食物或會動的東西會標名牌', 2500);
   } catch (err) {
     console.warn(err); state.failed = true;
     LAB.toast('物件辨識載入失敗：' + (err.message || err), 4000);

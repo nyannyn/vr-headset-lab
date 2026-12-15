@@ -1,7 +1,7 @@
 // 魔法對戰：hand seals seen by the back camera and spoken spell words both cast spells.
 // Runs on top of the camera passthrough view from headset.js (window.__lab).
-import { SPELLS, VOICE_LANG } from './spells.js';
-import { matchSpell } from './voice.js';
+import { SPELLS, VOICE_LANG } from './spells.js?v=1215-1622';
+import { matchSpell } from './voice.js?v=1215-1622';
 
 const LAB = window.__lab;
 const { THREE, scene, head } = LAB;

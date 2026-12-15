@@ -14,6 +14,7 @@
     html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff;
       font-family: -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; touch-action: none;
       -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    input, textarea { -webkit-user-select: text; user-select: text; }
     canvas { display: block; }
     #start { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
       background: radial-gradient(circle at 50% 30%, #1f2a55, #000 75%); }
@@ -116,5 +117,7 @@
   <div id="fitHint"></div>
   <video id="cam" playsinline muted autoplay></video>
   <script type="module" src="headset.js"></script>
+  <script type="module" src="labels.js"></script>
+  <script type="module" src="game.js"></script>
 </body>
 </html>

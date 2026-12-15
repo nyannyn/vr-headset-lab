@@ -252,7 +252,7 @@ window.addEventListener('pointermove', (e) => {
   }
 });
 renderer.domElement.addEventListener('pointerup', () => {
-  if (drag && !moved) togglePanel();
+  if (drag && !moved) { togglePanel(); LAB.onTap.forEach((f) => f()); }
   drag = null;
 });
 function updateHead() {
@@ -352,6 +352,13 @@ if (DEMO.mode !== undefined) {
 }
 
 // ---------- loop ----------
+// ---------- hooks for the game module (game.js) ----------
+const LAB = window.__lab = {
+  THREE, scene, head, things, video, renderer, toast, setMode, start, togglePanel, uniforms,
+  onFrame: [], onTap: [],
+  get mode() { return mode; },
+};
+
 const clock = new THREE.Clock();
 function frame() {
   const t = clock.getElapsedTime();
@@ -359,6 +366,8 @@ function frame() {
   cube.rotation.set(t * 0.6, t * 0.8, 0);
   ring.rotation.y = t;
   ball.position.y = 1.4 + Math.sin(t * 1.5) * 0.1;
+  const dt = Math.min(0.1, t - (frame.last ?? t)); frame.last = t;
+  LAB.onFrame.forEach((f) => f(t, dt));
   if (mode !== 0) {
     renderer.setClearColor(0x000000, 0);
     renderer.setRenderTarget(rtL); renderer.clear(); renderer.render(scene, eyeL);

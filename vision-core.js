@@ -127,7 +127,11 @@ export async function createVision({ base, gpu }) {
         if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y;
       });
       const g = res.gestures && res.gestures[i] && res.gestures[i][0];
-      out.hands.push({ pts: flat, x0, x1, y0, y1, gesture: g ? g.categoryName : 'None', score: g ? g.score : 0 });
+      // 3D joints in meters around the hand (x right, y down, z away from the camera): finger directions for aiming
+      const wl = res.worldLandmarks && res.worldLandmarks[i];
+      let world = null;
+      if (wl && wl.length === 21) { world = new Float32Array(63); wl.forEach((p, k) => { world[k * 3] = p.x; world[k * 3 + 1] = p.y; world[k * 3 + 2] = p.z; }); }
+      out.hands.push({ pts: flat, world, x0, x1, y0, y1, gesture: g ? g.categoryName : 'None', score: g ? g.score : 0 });
     });
     handColours(frame, out.hands);
     let t1 = performance.now(); ms.hand = ema(ms.hand, t1 - t0);

@@ -55,7 +55,7 @@ function fail(msg) {
 }
 function startWorker() {
   V.where = 'worker'; V.state = 'loading';
-  try { worker = new Worker(new URL('./vision-worker.js?v=1215-1657', location.href), { type: 'module' }); }
+  try { worker = new Worker(new URL('./vision-worker.js?v=1215-1705', location.href), { type: 'module' }); }
   catch (err) { fail('worker: ' + err.message); return; }
   const timer = setTimeout(() => { if (V.state === 'loading') fail('worker timeout'); }, 30000);
   worker.onerror = (e) => { clearTimeout(timer); fail('worker error ' + (e.message || '')); };
@@ -77,7 +77,7 @@ function startWorker() {
 async function startMain() {
   V.where = 'main'; V.state = 'loading';
   try {
-    const { createVision } = await import('./vision-core.js?v=1215-1657');
+    const { createVision } = await import('./vision-core.js?v=1215-1705');
     core = await createVision({ base, gpu: settings.gpu });
     V.state = 'ready'; V.info = core.info;
   } catch (err) { V.state = 'failed'; V.error = String(err.message || err); }
@@ -95,8 +95,8 @@ function handle(r) {
   V.stats.lag = V.stats.lag ? V.stats.lag * 0.8 + (t - sentAt) * 0.2 : t - sentAt;
   V.stats.ms = r.ms; V.stats.handN++;
   V.hands = r.hands; V.handsT = r.hands.length ? t : V.handsT;
-  V.onHands.forEach((f) => f(r.hands));
   const q = sentQ; // head rotation when this picture was taken
+  V.onHands.forEach((f) => f(r.hands, q));
   if (r.dets) { V.stats.detN++; V.onDets.forEach((f) => f(r.dets, q)); }
   if (r.blobs) V.onBlobs.forEach((f) => f(r.blobs, q));
 }

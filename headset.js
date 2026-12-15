@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {
   DEFAULTS, PHONE_PRESETS, SLIDERS, screenLayout, cameraTanHalf, VERTEX_SHADER, FRAGMENT_SHADER,
-} from './optics.js?v=1215-1657';
+} from './optics.js?v=1215-1705';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'vr-headset-params';

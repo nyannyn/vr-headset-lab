@@ -74,6 +74,7 @@ function imageToHeadDir(u, v) {
   const ty = ((0.5 - v) * 2 * th.y - sh.y) / k;
   return new THREE.Vector3(tx, ty, -1).normalize();
 }
+LAB.imageToHeadDir = imageToHeadDir;
 function anchorWorld(u, v, q) {
   const dir = imageToHeadDir(u, v).applyQuaternion(q);
   return head.getWorldPosition(new THREE.Vector3()).addScaledVector(dir, LABEL_DIST);

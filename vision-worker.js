@@ -5,7 +5,7 @@ self.import = async (url) => {
   const r = await fetch(url);
   (0, eval)(await r.text());
 };
-import { createVision } from './vision-core.js?v=1215-1657';
+import { createVision } from './vision-core.js?v=1215-1705';
 
 let V = null;
 self.onmessage = async (e) => {

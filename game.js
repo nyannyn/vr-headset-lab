@@ -1,7 +1,7 @@
 // 魔法對戰：hand seals seen by the back camera and spoken spell words both cast spells.
 // Runs on top of the camera passthrough view from headset.js (window.__lab).
-import { SPELLS, VOICE_LANG } from './spells.js?v=1215-1657';
-import { matchSpell } from './voice.js?v=1215-1657';
+import { SPELLS, VOICE_LANG } from './spells.js?v=1215-1705';
+import { matchSpell } from './voice.js?v=1215-1705';
 
 const LAB = window.__lab;
 const { THREE, scene, head } = LAB;
@@ -56,11 +56,12 @@ function addStartUi() {
       </select></div>
     <table style="width:100%;font-size:13px;border-collapse:collapse;margin-top:6px">
       <tr style="color:#9ab"><td>法術</td><td>手印</td><td>可以唸</td></tr>
-      ${SPELLS.map((s) => `<tr><td style="padding:3px 0">${s.name}</td><td>${s.seals.length ? s.seals.join(' → ') : '握拳往前推（或握住 0.8 秒）'}</td>
+      ${SPELLS.map((s) => `<tr><td style="padding:3px 0">${s.name}</td><td>${s.seals.length ? s.seals.join(' → ') : s.gesture === 'point' ? '食指指出去停 0.3 秒（一直指就一直射）' : '握拳往前推（或握住 0.8 秒）'}</td>
         <td style="color:#cde">${s.voice.slice(0, 3).join('、')}…</td></tr>`).join('')}
     </table>
     <div class="note" style="font-size:12px;color:#9ab;margin-top:6px">
-      手印：拳＝握拳、掌＝張開手、指＝食指朝上、剪＝比 V、讚＝大拇指朝上、倒＝大拇指朝下、愛＝大拇指食指小指伸直。<br>
+      手印：拳＝握拳、掌＝張開手、指＝食指伸直、剪＝比 V、讚＝大拇指朝上、倒＝大拇指朝下、愛＝大拇指食指小指伸直。<br>
+      沒在結印的時候，食指指出去就是雷射光；結印到一半輪到「指」時才算手印。<br>
       每個手印停一下再換下一個。全部咒語在 spells.js，可以自己加。</div>`;
   $('panel').insertBefore(sec, $('panel').lastElementChild);
   $('voiceLang').value = lang;
@@ -212,6 +213,7 @@ function drawHud() {
   let line, color = '#cfe0ff';
   if (now() < G.msgUntil) { line = G.msg; color = '#ffd36b'; }
   else if (problem) { line = problem; color = '#ff9b8a'; }
+  else if (beam.on) { line = `🔴 ${beam.sp.name}${beam.power ? ' ×2' : ''}　手放下就停（每秒 −${beam.sp.perSec} 魔力）`; color = '#ff8fa3'; }
   else if (G.seals.length && now() - G.seals.at(-1).t < SEQ_SECS) {
     // seal progress: what was made, then what comes next
     line = `${G.seals.map((x) => x.seal + '✓').join('→')}　下一個：${nextHints().join('　') || '沒有這個組合，重來'}`;
@@ -228,6 +230,7 @@ function say(text, secs = 2) { G.msg = text; G.msgUntil = now() + secs; hudDirty
 // ---------- casting ----------
 function cast(sp, how) {
   if (G.hp <= 0) return;
+  if (sp.kind === 'beam') { startBeam(sp, how, 1.5); return; } // spoken: shoot straight ahead for a moment
   if (G.mp < sp.cost) { say(`魔力不夠（${sp.name} 要 ${sp.cost}）`); return; }
   G.mp -= sp.cost; hudDirty = true;
   const power = sp.kind === 'attack' && now() < G.powerUntil; // milk or a drink: this attack hits twice as hard
@@ -446,15 +449,155 @@ function visionStatus() {
   if (V.state === 'failed') return '手印辨識載入失敗：' + V.error;
   return '手印辨識載入中…';
 }
-V.onHands.push((hands) => {
+V.onHands.push((hands, q) => {
   if (!G.on) return;
   const t = now();
+  // a pointing index finger is the laser, unless a seal sequence is waiting for 指 next
+  const pointer = hands.find(isPointing);
+  const wantsSeal = nextSeals().includes('指');
+  if (pointer && !wantsSeal) {
+    laserFrame(pointer, q, t);
+    onSealFrame('', t);
+    return;
+  }
+  laserFrame(null, q, t);
   let best = null;
   for (const h of hands) if (SEAL_OF[h.gesture] && h.score > 0.55 && (!best || h.score > best.score)) best = h;
+  if (pointer && wantsSeal) best = { gesture: 'Pointing_Up', score: 1 }; // pointing forward counts as 指 here
   if (best) LAB.visionQuietUntil = t + 1.2; // hands first while a seal is being made
   punchCheck(hands.find((h) => h.gesture === 'Closed_Fist' && h.score > 0.5), t);
   onSealFrame(best ? SEAL_OF[best.gesture] : '', t);
 });
+
+// ---------- laser from the index finger ----------
+const LASER = SPELLS.find((sp) => sp.gesture === 'point');
+const LASER_HOLD = 0.3;  // point this long before it fires (a quick wave does nothing)
+const LASER_GRACE = 0.2; // the beam survives a missed frame or two
+const W = (h, k) => new THREE.Vector3(h.world[k * 3], h.world[k * 3 + 1], h.world[k * 3 + 2]);
+const P2 = (h, k) => new THREE.Vector2(h.pts[k * 2], h.pts[k * 2 + 1]);
+// index straight, middle, ring and little finger folded (3D joints when we have them, else the picture)
+function isPointing(h) {
+  if (!h) return false;
+  const g = h.world ? W : P2;
+  const wrist = g(h, 0);
+  const out = (tip, pip) => g(h, tip).distanceTo(wrist) > g(h, pip).distanceTo(wrist) * 1.12;
+  const folded = (tip, pip) => g(h, tip).distanceTo(wrist) < g(h, pip).distanceTo(wrist) * 1.05;
+  const shape = out(8, 6) && folded(12, 10) && folded(16, 14) && folded(20, 18);
+  return shape || (h.gesture === 'Pointing_Up' && h.score > 0.55);
+}
+const beam = { sp: LASER, on: false, candT: 0, lastSeen: 0, coolUntil: 0, until: 0, from: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1),
+  tick: 0, power: false, how: 'point', obj: null, hitAt: null };
+// where the finger points, in the world: from the fingertip, along knuckle -> tip
+function aimFromHand(h, q) {
+  const quat = q ? new THREE.Quaternion().fromArray(q) : head.quaternion.clone();
+  const toDir = LAB.imageToHeadDir || ((u, v) => new THREE.Vector3((u - 0.5) * 1.2, (0.5 - v) * 0.9, -1).normalize());
+  const tipDir = toDir(h.pts[16], h.pts[17]).applyQuaternion(quat);
+  const from = headPos().addScaledVector(tipDir, 0.45); // fingertip about an arm's length away
+  let d;
+  if (h.world) {
+    const v = W(h, 8).sub(W(h, 5)); // camera axes: x right, y down, z away
+    d = new THREE.Vector3(v.x, -v.y, -v.z);
+  } else {
+    const v = P2(h, 8).sub(P2(h, 5)); // only the picture: guess the part going away from the camera
+    const flat = Math.min(1, v.length() / 0.12);
+    d = new THREE.Vector3(v.x, -v.y, 0).normalize().multiplyScalar(flat).setZ(-Math.sqrt(Math.max(0, 1 - flat * flat)));
+  }
+  if (d.lengthSq() < 1e-8) d.set(0, 0, -1);
+  d.normalize();
+  const k = LAB.arScale || 1; // the 3D view is magnified like the camera picture
+  d.x /= k; d.y /= k;
+  if (d.z > -0.25) d.z = -0.25; // always shoot away from you
+  return { from, dir: d.normalize().applyQuaternion(quat) };
+}
+function laserFrame(h, q, t) {
+  if (!LASER) return;
+  if (!h) {
+    beam.candT = 0;
+    if (beam.on && beam.how === 'point' && t - beam.lastSeen > LASER_GRACE) stopBeam();
+    return;
+  }
+  beam.lastSeen = t;
+  const aim = aimFromHand(h, q);
+  if (beam.on && beam.how === 'point') { // smooth so the beam does not shake
+    beam.from.lerp(aim.from, 0.5); beam.dir.lerp(aim.dir, 0.45).normalize(); return;
+  }
+  if (!beam.candT) beam.candT = t;
+  if (t - beam.candT >= LASER_HOLD && t >= beam.coolUntil && !beam.on) {
+    G.seals = [];
+    beam.from.copy(aim.from); beam.dir.copy(aim.dir);
+    startBeam(LASER, 'point');
+  }
+}
+function beamMesh(color) {
+  const grp = new THREE.Group();
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 1, 8, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false }));
+  const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending }));
+  for (const m of [core, outer]) { m.rotation.x = -Math.PI / 2; m.position.z = -0.5; } // along -z, from 0 to -1
+  const tipGlow = glow(color, 0.12), hitGlow = glow(color, 0.3);
+  grp.add(core, outer, tipGlow, hitGlow);
+  grp.userData = { core, outer, tipGlow, hitGlow };
+  return grp;
+}
+function startBeam(sp, how, secs = 0) {
+  if (G.hp <= 0 || beam.on) return;
+  if (now() < beam.coolUntil) return;
+  if (G.mp < sp.cost) { say(`魔力不夠（${sp.name} 要 ${sp.cost}）`); return; }
+  G.mp -= sp.cost; hudDirty = true;
+  beam.sp = sp; beam.on = true; beam.how = how; beam.tick = 0;
+  beam.until = secs ? now() + secs : Infinity;
+  beam.power = now() < G.powerUntil; if (beam.power) G.powerUntil = 0;
+  if (how !== 'point') { beam.from.copy(headPos().addScaledVector(forward(), 0.4).add(new THREE.Vector3(0, -0.15, 0))); beam.dir.copy(forward()); }
+  if (!beam.obj) { beam.obj = beamMesh(sp.color); scene.add(beam.obj); }
+  beam.obj.visible = true;
+  shout(beam.power ? `⚡${sp.name} ×2` : sp.name, '#' + new THREE.Color(sp.color).getHexString(), 0.8);
+  say(how === 'voice' ? `唸咒：${sp.name}` : `${sp.name}：一直指著就一直射`);
+  beep('cast');
+  sendNet({ t: 'beam', on: true });
+}
+function stopBeam() {
+  if (!beam.on) return;
+  beam.on = false; beam.candT = 0; beam.coolUntil = now() + (beam.sp.cooldown || 0.5);
+  if (beam.obj) beam.obj.visible = false;
+  hudDirty = true;
+  sendNet({ t: 'beam', on: false });
+}
+// where the beam meets the target (a ball around the bullseye), or null
+function beamHitDistance(from, dir) {
+  const d = G.dummy;
+  if (!d || !d.placed || d.hp <= 0 || !d.obj.visible) return null;
+  const c = d.center(), r = 0.14;
+  const oc = c.clone().sub(from), along = oc.dot(dir);
+  if (along < 0) return null;
+  const miss2 = oc.lengthSq() - along * along;
+  if (miss2 > r * r) return null;
+  return along - Math.sqrt(r * r - miss2);
+}
+function beamFrame(dt) {
+  if (!beam.on) return;
+  const t = now(), sp = beam.sp;
+  if (t > beam.until) { stopBeam(); return; }
+  G.mp -= sp.perSec * dt; hudDirty = true;
+  if (G.mp <= 0) { G.mp = 0; stopBeam(); say('魔力用完了，雷射停了'); return; }
+  const hitD = beamHitDistance(beam.from, beam.dir);
+  const len = hitD ?? 8;
+  const o = beam.obj, u = o.userData;
+  o.position.copy(beam.from);
+  o.lookAt(beam.from.clone().sub(beam.dir)); // lookAt turns +z toward the point; the beam runs along -z
+  for (const m of [u.core, u.outer]) { m.scale.y = len; m.position.z = -len / 2; }
+  const flick = 0.75 + Math.random() * 0.5;
+  u.outer.scale.x = u.outer.scale.z = flick;
+  u.tipGlow.scale.setScalar(0.1 * flick);
+  u.hitGlow.position.set(0, 0, -len); u.hitGlow.visible = hitD !== null; u.hitGlow.scale.setScalar(0.3 * flick);
+  beam.tick += dt;
+  if (beam.tick >= 0.25) { // damage in small steps while it stays on the target
+    const dmg = Math.round(sp.dps * beam.tick * (beam.power ? 2 : 1));
+    beam.tick = 0;
+    if (hitD !== null) { hitDummy(dmg); burst(beam.from.clone().addScaledVector(beam.dir, hitD), sp.color, 4); }
+    if (G.net && G.net.connected && beam.dir.angleTo(forward()) < THREE.MathUtils.degToRad(30)) sendNet({ t: 'beamhit', dmg });
+  }
+}
 // one-move attack: a fist pushed forward (it shrinks in the camera picture), or a fist held still
 function punchCheck(fist, t) {
   if (!PUNCH) return;
@@ -478,6 +621,20 @@ function onSealFrame(seal, t) {
   gest.noneT = 0;
   if (seal !== gest.cand) { gest.cand = seal; gest.candT = t; }
   if (t - gest.candT >= SEAL_HOLD && seal !== gest.last) registerSeal(seal);
+}
+// which seals would carry an unfinished sequence on (empty when nothing is in progress)
+function nextSeals() {
+  const t = now();
+  const seq = G.seals.filter((s) => t - s.t < SEQ_SECS).map((s) => s.seal);
+  if (!seq.length) return [];
+  const out = [];
+  for (const sp of SPELLS) {
+    if (sp.seals.length < 2) continue;
+    for (let k = Math.min(seq.length, sp.seals.length - 1); k >= 1; k--) {
+      if (sp.seals.slice(0, k).every((x, i) => x === seq[seq.length - k + i])) { out.push(sp.seals[k]); break; }
+    }
+  }
+  return out;
 }
 // what to do next: for each spell whose seals start the way the player has gone so far
 function nextHints() {
@@ -589,6 +746,18 @@ function onNet(m) {
     else say(`對手用了 ${sp.name}`);
   } else if (m.t === 'hp' && typeof m.hp === 'number') { G.foeHp = Math.max(0, Math.min(MAX_HP, m.hp)); hudDirty = true; }
   else if (m.t === 'blocked' && sp) say(`你的 ${sp.name} 被擋下了`);
+  else if (m.t === 'beam') say(m.on ? '對手的雷射光來了，快開盾' : '對手的雷射停了');
+  else if (m.t === 'beamhit' && LASER) {
+    const dmg = Number.isFinite(m.dmg) ? Math.max(0, Math.min(12, m.dmg)) : 5;
+    const from = headPos().addScaledVector(forward(), 5);
+    if (now() < G.shieldUntil) { burst(headPos().addScaledVector(forward(), 0.9), 0xcfe2ff, 4); }
+    else {
+      G.hp = Math.max(0, G.hp - dmg); hudDirty = true; burst(from, LASER.color, 4);
+      flash.material.color.set(0xff0000); flash.material.opacity = 0.2; flash.visible = true;
+      sendNet({ t: 'hp', hp: G.hp });
+      if (G.hp <= 0) knockedOut();
+    }
+  }
   else if (m.t === 'ko') shout('你贏了！', '#ffd36b', 2.5);
 }
 
@@ -639,7 +808,8 @@ LAB.onFrame.push((t, dt) => {
     const e = effects[i];
     if (!e.update(dt)) { e.parent.remove(e.obj); effects.splice(i, 1); }
   }
-  if (G.mp < MAX_MP) { G.mp = Math.min(MAX_MP, G.mp + MP_PER_SEC * dt); }
+  if (G.mp < MAX_MP && !beam.on) { G.mp = Math.min(MAX_MP, G.mp + MP_PER_SEC * dt); }
+  beamFrame(dt);
   if (G.regen.length) { // food heals a little every frame for a few seconds
     const t2 = now();
     for (const r of G.regen) if (t2 < r.until && G.hp > 0) G.hp = Math.min(MAX_HP, G.hp + r.perSec * dt);

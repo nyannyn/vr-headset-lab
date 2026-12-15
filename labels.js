@@ -9,47 +9,52 @@ const RARITY = [
   { name: '普通', color: '#d8dde6' }, { name: '優良', color: '#6be675' }, { name: '稀有', color: '#5aa8ff' },
   { name: '史詩', color: '#c77dff' }, { name: '傳說', color: '#ffb02e' },
 ];
+// 每一行：[圖示, 名稱, 類別, 稀有度, 說明, 收集效果]
+// 收集效果：hp 補體力、mp 補魔力、xp 加經驗；null 代表不能收集。改這裡就能改效果。
 const ITEMS = {
-  // 食物
-  banana: ['🍌', '黃金香蕉', '食材', 1, '體力 +8'],
-  apple: ['🍎', '紅玉蘋果', '食材', 1, '體力 +6'],
-  orange: ['🍊', '太陽橘', '食材', 1, '魔力 +6'],
-  broccoli: ['🥦', '森林花椰', '食材', 0, '防禦 +2'],
-  carrot: ['🥕', '大地蘿蔔', '食材', 0, '視力 +3'],
-  sandwich: ['🥪', '旅人三明治', '料理', 2, '體力 +15'],
-  'hot dog': ['🌭', '烈火熱狗', '料理', 2, '攻擊 +5'],
-  pizza: ['🍕', '王國披薩', '料理', 3, '全體回復 +20'],
-  donut: ['🍩', '幸運甜甜圈', '甜點', 2, '幸運 +7'],
-  cake: ['🍰', '慶典蛋糕', '甜點', 3, '經驗值 ×2'],
-  // 飲料和容器
-  bottle: ['🧪', '神秘藥水', '道具', 2, '效果未知'],
-  cup: ['☕', '魔力飲', '道具', 1, '魔力 +10'],
-  'wine glass': ['🍷', '精靈酒杯', '道具', 3, '魅力 +5'],
-  bowl: ['🥣', '冒險者的碗', '道具', 0, '可裝食材'],
-  fork: ['🍴', '銀叉', '裝備', 0, '攻擊 +1'],
-  knife: ['🔪', '短刃', '裝備', 1, '攻擊 +3'],
-  spoon: ['🥄', '湯匙', '裝備', 0, '攻擊 +1'],
-  // 其他物品
-  'cell phone': ['📱', '通訊水晶', '道具', 2, '可聯絡遠方'],
-  book: ['📖', '古老魔法書', '道具', 3, '智力 +10'],
-  laptop: ['💻', '魔導終端', '道具', 3, '解析 +10'],
-  keyboard: ['⌨️', '符文鍵盤', '道具', 1, ''],
-  mouse: ['🖱️', '小使魔', '道具', 1, ''],
-  remote: ['🎛️', '遙控符咒', '道具', 1, ''],
-  clock: ['⏳', '時之沙漏', '道具', 2, '時間 +1'],
-  'potted plant': ['🌿', '藥草', '素材', 1, '可煉藥'],
-  scissors: ['✂️', '雙刃剪', '裝備', 1, '攻擊 +2'],
-  'teddy bear': ['🧸', '守護熊', '夥伴', 3, '防禦 +8'],
-  vase: ['🏺', '古代寶瓶', '寶物', 2, ''],
-  backpack: ['🎒', '冒險背包', '裝備', 1, '容量 +10'],
-  umbrella: ['☂️', '風之傘', '裝備', 1, ''],
+  // 食物：補體力
+  banana: ['🍌', '黃金香蕉', '食材', 1, '體力 +8', { hp: 8 }],
+  apple: ['🍎', '紅玉蘋果', '食材', 1, '體力 +6', { hp: 6 }],
+  orange: ['🍊', '太陽橘', '食材', 1, '魔力 +6', { mp: 6 }],
+  broccoli: ['🥦', '森林花椰', '食材', 0, '體力 +4', { hp: 4 }],
+  carrot: ['🥕', '大地蘿蔔', '食材', 0, '體力 +4', { hp: 4 }],
+  sandwich: ['🥪', '旅人三明治', '料理', 2, '體力 +15', { hp: 15 }],
+  'hot dog': ['🌭', '烈火熱狗', '料理', 2, '體力 +10', { hp: 10 }],
+  pizza: ['🍕', '王國披薩', '料理', 3, '體力 +20', { hp: 20 }],
+  donut: ['🍩', '幸運甜甜圈', '甜點', 2, '體力 +7', { hp: 7 }],
+  cake: ['🍰', '慶典蛋糕', '甜點', 3, '體力魔力 +12', { hp: 12, mp: 12 }],
+  // 飲料：補魔力
+  bottle: ['🧪', '神秘藥水', '道具', 2, '魔力 +15', { mp: 15 }],
+  cup: ['☕', '魔力飲', '道具', 1, '魔力 +10', { mp: 10 }],
+  'wine glass': ['🍷', '精靈酒杯', '道具', 3, '魔力 +8', { mp: 8 }],
+  bowl: ['🥣', '冒險者的碗', '道具', 0, '經驗 +2', { xp: 2 }],
+  fork: ['🍴', '銀叉', '裝備', 0, '經驗 +1', { xp: 1 }],
+  knife: ['🔪', '短刃', '裝備', 1, '經驗 +3', { xp: 3 }],
+  spoon: ['🥄', '湯匙', '裝備', 0, '經驗 +1', { xp: 1 }],
+  // 其他物品：加經驗
+  'cell phone': ['📱', '通訊水晶', '道具', 2, '經驗 +5', { xp: 5 }],
+  book: ['📖', '古老魔法書', '道具', 3, '魔力 +10', { mp: 10 }],
+  laptop: ['💻', '魔導終端', '道具', 3, '經驗 +8', { xp: 8 }],
+  keyboard: ['⌨️', '符文鍵盤', '道具', 1, '經驗 +2', { xp: 2 }],
+  mouse: ['🖱️', '小使魔', '道具', 1, '經驗 +2', { xp: 2 }],
+  remote: ['🎛️', '遙控符咒', '道具', 1, '經驗 +2', { xp: 2 }],
+  clock: ['⏳', '時之沙漏', '道具', 2, '經驗 +4', { xp: 4 }],
+  'potted plant': ['🌿', '藥草', '素材', 1, '體力 +5', { hp: 5 }],
+  scissors: ['✂️', '雙刃剪', '裝備', 1, '經驗 +2', { xp: 2 }],
+  'teddy bear': ['🧸', '守護熊', '夥伴', 3, '體力 +10', { hp: 10 }],
+  vase: ['🏺', '古代寶瓶', '寶物', 2, '經驗 +6', { xp: 6 }],
+  backpack: ['🎒', '冒險背包', '裝備', 1, '經驗 +3', { xp: 3 }],
+  umbrella: ['☂️', '風之傘', '裝備', 1, '經驗 +2', { xp: 2 }],
   // 生物
-  person: ['🧑', '冒險者', 'NPC', 0, ''],
-  cat: ['🐱', '野生貓咪', '生物', 2, '可以摸'],
-  dog: ['🐶', '忠犬', '生物', 2, '友善'],
-  bird: ['🐦', '飛鳥', '生物', 1, ''],
+  person: ['🧑', '冒險者', 'NPC', 0, '', null],
+  cat: ['🐱', '野生貓咪', '生物', 2, '摸摸 魔力 +5', { mp: 5 }],
+  dog: ['🐶', '忠犬', '生物', 2, '摸摸 體力 +5', { hp: 5 }],
+  bird: ['🐦', '飛鳥', '生物', 1, '', null],
 };
-const MOVING = ['❓', '未知的移動物體', '移動中', 1, ''];
+const COLLECT_SECS = 1.5;   // 紅點對準名牌多久就收集
+const RESPAWN_SECS = 30;    // 同一種東西收集後多久才能再收
+const AIM_DEG = 7;          // 紅點離名牌多近才算對準
+const MOVING = ['❓', '未知的移動物體', '移動中', 1, '', null];
 const MAX_LABELS = 3;     // at most this many tags at once
 const MIN_SCORE = 0.55;   // how sure the detector must be (person needs more, see below)
 const LABEL_DIST = 2.0; // meters in front of the head where tags float
@@ -65,8 +70,9 @@ const now = () => performance.now() / 1000;
 // ---------- image position -> direction from the head (same mapping as the camera shader) ----------
 function imageToHeadDir(u, v) {
   const th = uniforms.camTanHalf.value, sh = uniforms.camShift.value;
-  const tx = (u - 0.5) * 2 * th.x - sh.x;
-  const ty = (0.5 - v) * 2 * th.y - sh.y;
+  const k = LAB.arScale || 1; // the 3D view is magnified like the camera picture
+  const tx = ((u - 0.5) * 2 * th.x - sh.x) / k;
+  const ty = ((0.5 - v) * 2 * th.y - sh.y) / k;
   return new THREE.Vector3(tx, ty, -1).normalize();
 }
 function anchorWorld(u, v, q) {
@@ -75,9 +81,9 @@ function anchorWorld(u, v, q) {
 }
 
 // ---------- name plate drawn on a canvas ----------
-function drawPlate(canvas, info, moving) {
+function drawPlate(canvas, info, moving, spent) {
   const [icon, name, tag, rarity, note] = info;
-  const r = RARITY[rarity];
+  const r = spent ? { name: '', color: '#6b7389' } : RARITY[rarity];
   const g = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
   g.clearRect(0, 0, W, H);
@@ -94,7 +100,7 @@ function drawPlate(canvas, info, moving) {
   g.fillText(`${icon} ${name}`, 24, 46);
   g.font = '500 32px -apple-system, "PingFang TC", sans-serif';
   g.fillStyle = '#aab6d0';
-  const sub = [`［${tag}］`, r.name, note, moving && tag !== '移動中' ? '⚡移動中' : ''].filter(Boolean).join('  ');
+  const sub = spent ? '已收集，稍後再生' : [`［${tag}］`, r.name, note, moving && tag !== '移動中' ? '⚡移動中' : ''].filter(Boolean).join('  ');
   g.fillText(sub, 24, 100);
 }
 
@@ -113,7 +119,8 @@ function setLabel(L, pos, moving) {
   if (!L.seen) L.sprite.position.copy(pos);
   L.target.copy(pos); L.seen = now();
   L.moving = moving;
-  if (L.drawnMoving !== moving) { drawPlate(L.canvas, L.info, moving); L.tex.needsUpdate = true; L.drawnMoving = moving; }
+  const spent = isSpent(L.key);
+  if (L.drawnMoving !== moving || L.drawnSpent !== spent) { drawPlate(L.canvas, L.info, moving, spent); L.tex.needsUpdate = true; L.drawnMoving = moving; L.drawnSpent = spent; }
 }
 function removeLabel(L) {
   scene.remove(L.sprite); L.sprite.material.dispose(); L.tex.dispose();
@@ -205,6 +212,11 @@ async function loadDetector() {
   state.loading = false;
 }
 let lastStamp = 0;
+// where the red dot (view centre) falls in the camera picture
+LAB.centerInImage = () => {
+  const th = uniforms.camTanHalf.value, sh = uniforms.camShift.value;
+  return { u: sh.x / (2 * th.x) + 0.5, v: 0.5 - sh.y / (2 * th.y) };
+};
 const seenBefore = new Map(); // kind -> where it was last round, to confirm a detection twice before showing it
 function detectTick() {
   const q = head.quaternion.clone();
@@ -220,9 +232,11 @@ function detectTick() {
   const cands = [];
   for (const d of dets) {
     const c = d.categories && d.categories[0];
-    if (!c || !ITEMS[c.categoryName]) continue;
+    if (!c) continue;
     const b = d.boundingBox;
     const box = { x0: b.originX / W, x1: (b.originX + b.width) / W, y0: b.originY / H, y1: (b.originY + b.height) / H };
+    if (c.categoryName === 'dining table') { LAB.tables = [{ ...box, t: now() }]; continue; }
+    if (!ITEMS[c.categoryName]) continue;
     const area = (box.x1 - box.x0) * (box.y1 - box.y0);
     if (c.categoryName === 'person' && (c.score < 0.7 || area < 0.15 || handNear(box))) continue; // not the player's own arm
     if (area > 0.6) continue; // fills the whole view: usually a wrong guess
@@ -256,6 +270,74 @@ function overlap(a, b) {
   return (w * h) / ((a.x1 - a.x0) * (a.y1 - a.y0)) > 0.3;
 }
 
+// ---------- collecting: keep the red dot on a tag, or grab it (open hand, then fist) ----------
+const spentUntil = {};
+const isSpent = (key) => now() < (spentUntil[key] || 0);
+LAB.inventory = LAB.inventory || {};
+const ringCanvas = document.createElement('canvas'); ringCanvas.width = ringCanvas.height = 128;
+const ringTex = new THREE.CanvasTexture(ringCanvas); ringTex.colorSpace = THREE.SRGBColorSpace;
+const ring = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.12),
+  new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, depthTest: false, depthWrite: false }));
+ring.position.set(0, 0, -1.5); ring.renderOrder = 12; ring.visible = false; ring.layers.set(LAB.UI_LAYER); head.add(ring);
+function drawRing(frac) {
+  const g = ringCanvas.getContext('2d');
+  g.clearRect(0, 0, 128, 128); g.lineWidth = 12; g.lineCap = 'round';
+  g.strokeStyle = 'rgba(0,0,0,0.5)'; g.beginPath(); g.arc(64, 64, 48, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = '#7dffb0'; g.beginPath(); g.arc(64, 64, 48, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); g.stroke();
+  ringTex.needsUpdate = true;
+}
+let aimed = null, aimStart = 0;
+function angleTo(L, dir) {
+  const to = L.sprite.position.clone().sub(head.getWorldPosition(new THREE.Vector3()));
+  const mid = to.clone().add(new THREE.Vector3(0, 0.065, 0)); // middle of the tag, just above its tip
+  return Math.min(to.angleTo(dir), mid.angleTo(dir));
+}
+function collect(L, how) {
+  const eff = L.info[5];
+  if (!eff || isSpent(L.key)) return false;
+  spentUntil[L.key] = now() + RESPAWN_SECS;
+  const [icon, name] = L.info;
+  LAB.inventory[icon] = (LAB.inventory[icon] || 0) + 1;
+  const parts = [eff.hp && `體力 +${eff.hp}`, eff.mp && `魔力 +${eff.mp}`, eff.xp && `經驗 +${eff.xp}`].filter(Boolean);
+  floatText(`${icon} ${name}  ${parts.join('  ')}`, L.sprite.position.clone());
+  const handled = (LAB.onCollect || []).map((f) => f(eff, L.info, how)).includes(true);
+  if (!handled) LAB.toast(`收集到 ${name}：${parts.join('、')}`, 1800);
+  L.drawnSpent = null; setLabel(L, L.target, L.moving);
+  return true;
+}
+const floats = [];
+function floatText(text, pos) {
+  const c = document.createElement('canvas'); c.width = 640; c.height = 96;
+  const g = c.getContext('2d');
+  g.font = '800 54px -apple-system, "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 8; g.strokeStyle = 'rgba(0,0,0,0.75)'; g.strokeText(text, 320, 50);
+  g.fillStyle = '#7dffb0'; g.fillText(text, 320, 50);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+  sp.scale.set(0.9, 0.135, 1); sp.position.copy(pos).add(new THREE.Vector3(0, 0.2, 0)); sp.renderOrder = 13;
+  scene.add(sp); floats.push({ sp, tex, born: now() });
+}
+// called by game.js when a hand closes from open palm into a fist; u, v = hand position in the camera picture
+LAB.grabAt = (u, v) => {
+  const dir = imageToHeadDir(u, v).applyQuaternion(head.quaternion);
+  let best = null, bestA = THREE.MathUtils.degToRad(12);
+  for (const L of state.labels) { const a = angleTo(L, dir); if (a < bestA && L.info[5] && !isSpent(L.key)) { best = L; bestA = a; } }
+  return best ? collect(best, 'grab') : false;
+};
+function aimTick() {
+  const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(head.quaternion);
+  let best = null, bestA = THREE.MathUtils.degToRad(AIM_DEG);
+  for (const L of state.labels) {
+    if (!L.info[5] || isSpent(L.key) || L.sprite.material.opacity < 0.5) continue;
+    const a = angleTo(L, dir); if (a < bestA) { best = L; bestA = a; }
+  }
+  if (best !== aimed) { aimed = best; aimStart = now(); }
+  if (!aimed) { ring.visible = false; return; }
+  const frac = Math.min(1, (now() - aimStart) / COLLECT_SECS);
+  ring.visible = true; drawRing(frac);
+  if (frac >= 1) { collect(aimed, 'look'); aimed = null; ring.visible = false; }
+}
+
 // ---------- settings switch ----------
 function addSwitch() {
   const row = document.createElement('div');
@@ -276,9 +358,10 @@ function addSwitch() {
 LAB.onFrame.push((t, dt) => {
   if (!state.enabled || LAB.mode !== 2) {
     for (const L of state.labels) L.sprite.visible = false;
+    ring.visible = false;
     return;
   }
-  if (!state.det && !state.loading && !state.failed && video.readyState >= 2) loadDetector();
+  if (!state.det && !state.loading && !state.failed && video.readyState >= 2) { LAB.useUiLayer(); loadDetector(); }
   const n = now();
   if (n > state.nextMotion) { state.nextMotion = n + 0.15; motionTick(); }
   if (state.det && n > state.nextDet) { detectTick(); state.nextDet = now() + state.interval; }
@@ -291,6 +374,13 @@ LAB.onFrame.push((t, dt) => {
     const fadeIn = Math.min(1, (n - L.born) * 4), fadeOut = age > 1 ? 1 - (age - 1) / 0.6 : 1;
     L.sprite.material.opacity = fadeIn * fadeOut;
     if (L.moving) L.sprite.position.y += Math.sin(n * 12) * 0.002;
+    if (isSpent(L.key) !== L.drawnSpent) setLabel(L, L.target, L.moving);
+  }
+  aimTick();
+  for (let i = floats.length - 1; i >= 0; i--) {
+    const f = floats[i], age = n - f.born;
+    f.sp.position.y += dt * 0.25; f.sp.material.opacity = Math.max(0, 1 - age / 1.6);
+    if (age > 1.6) { scene.remove(f.sp); f.sp.material.dispose(); f.tex.dispose(); floats.splice(i, 1); }
   }
 });
 

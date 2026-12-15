@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {
   DEFAULTS, PHONE_PRESETS, SLIDERS, screenLayout, cameraTanHalf, VERTEX_SHADER, FRAGMENT_SHADER,
-} from './optics.js?v=1215-1625';
+} from './optics.js?v=1215-1633';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'vr-headset-params';
@@ -34,6 +34,14 @@ const makeTarget = () => {
 };
 const rtL = makeTarget();
 const rtR = makeTarget();
+// a second, lighter pair for HUD and messages (objects on layer 1), drawn over everything including the hand
+const makeUiTarget = () => { const rt = new THREE.WebGLRenderTarget(EYE_RES / 2, EYE_RES / 2); rt.texture.minFilter = THREE.LinearFilter; return rt; };
+const uiL = makeUiTarget();
+const uiR = makeUiTarget();
+const UI_LAYER = 1;
+// hand mask: white where the player's hand is in the camera picture (game.js draws it)
+const handMaskCanvas = document.createElement('canvas'); handMaskCanvas.width = 160; handMaskCanvas.height = 120;
+const handMaskTex = new THREE.CanvasTexture(handMaskCanvas); handMaskTex.minFilter = THREE.LinearFilter;
 
 // the 3D world
 const scene = new THREE.Scene();
@@ -85,6 +93,7 @@ blank.needsUpdate = true;
 
 const uniforms = {
   leftTex: { value: rtL.texture }, rightTex: { value: rtR.texture }, videoTex: { value: blank },
+  uiLeft: { value: uiL.texture }, uiRight: { value: uiR.texture }, handMask: { value: handMaskTex }, useUi: { value: 0 },
   screenPx: { value: new THREE.Vector2() }, pxPerMmDev: { value: 1 },
   lensL: { value: new THREE.Vector2() }, lensR: { value: new THREE.Vector2() },
   screenToLens: { value: 39 }, k1: { value: 0 }, k2: { value: 0 }, tanMax: { value: 1 },
@@ -97,6 +106,7 @@ const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 quadScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2),
   new THREE.ShaderMaterial({ uniforms, vertexShader: VERTEX_SHADER, fragmentShader: FRAGMENT_SHADER, depthTest: false, depthWrite: false })));
 
+let arScale = 1;
 function applyParams() {
   const dpr = renderer.getPixelRatio();
   const L = screenLayout(params, window.innerWidth, window.innerHeight, dpr);
@@ -112,7 +122,10 @@ function applyParams() {
   uniforms.camTanHalf.value.set(...cameraTanHalf(params, video.videoWidth, video.videoHeight));
   uniforms.camShift.value.set(params.camShiftX, params.camShiftY);
   // each eye camera covers exactly the picture area, and sits half the lens distance to the side
-  const fovDeg = THREE.MathUtils.radToDeg(2 * Math.atan(L.tanMax));
+  // in camera mode the camera picture is spread wider than the camera really sees (camFov vs realCamFov),
+  // so the 3D world is magnified by the same amount: virtual things then keep real size and stay put
+  arScale = mode === 2 ? Math.tan(THREE.MathUtils.degToRad(params.camFov / 2)) / Math.tan(THREE.MathUtils.degToRad(params.realCamFov / 2)) : 1;
+  const fovDeg = THREE.MathUtils.radToDeg(2 * Math.atan(L.tanMax / arScale));
   const ipd = params.interLens / 1000;
   for (const [cam, side] of [[eyeL, -1], [eyeR, 1]]) {
     cam.fov = fovDeg;
@@ -134,6 +147,7 @@ function setMode(m) {
   document.querySelectorAll('#modeBtns button').forEach((b) => b.classList.toggle('on', Number(b.dataset.mode) === m));
   document.querySelectorAll('.cam-only').forEach((el) => { el.style.display = m === 2 ? '' : 'none'; });
   if (m === 2) startCamera();
+  applyParams();
 }
 
 // ---------- back camera ----------
@@ -240,7 +254,8 @@ async function askMotionPermission() {
 }
 // without a gyroscope (on a computer) you can drag to look around
 let drag = null; let dragYaw = 0; let dragPitch = 0; let moved = false;
-renderer.domElement.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; moved = false; });
+let pressT = 0;
+renderer.domElement.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; moved = false; pressT = performance.now(); });
 window.addEventListener('pointermove', (e) => {
   if (!drag) return;
   const dx = e.clientX - drag.x; const dy = e.clientY - drag.y;
@@ -252,7 +267,12 @@ window.addEventListener('pointermove', (e) => {
   }
 });
 renderer.domElement.addEventListener('pointerup', () => {
-  if (drag && !moved) { togglePanel(); LAB.onTap.forEach((f) => f()); }
+  if (drag && !moved) {
+    // a long press always opens settings; a short tap does too unless the game uses taps
+    const long = performance.now() - pressT > 600;
+    if (long || LAB.tapOpensPanel !== false) togglePanel();
+    if (!long) LAB.onTap.forEach((f) => f());
+  }
   drag = null;
 });
 function updateHead() {
@@ -357,6 +377,10 @@ const LAB = window.__lab = {
   THREE, scene, head, things, video, renderer, toast, setMode, start, togglePanel, uniforms,
   onFrame: [], onTap: [],
   get mode() { return mode; },
+  get arScale() { return arScale; },
+  UI_LAYER, handMaskCanvas,
+  handMaskChanged() { handMaskTex.needsUpdate = true; },
+  useUiLayer() { uniforms.useUi.value = 1; },
 };
 
 const clock = new THREE.Clock();
@@ -372,6 +396,12 @@ function frame() {
     renderer.setClearColor(0x000000, 0);
     renderer.setRenderTarget(rtL); renderer.clear(); renderer.render(scene, eyeL);
     renderer.setRenderTarget(rtR); renderer.clear(); renderer.render(scene, eyeR);
+    if (uniforms.useUi.value) {
+      for (const cam of [eyeL, eyeR]) cam.layers.set(UI_LAYER);
+      renderer.setRenderTarget(uiL); renderer.clear(); renderer.render(scene, eyeL);
+      renderer.setRenderTarget(uiR); renderer.clear(); renderer.render(scene, eyeR);
+      for (const cam of [eyeL, eyeR]) cam.layers.set(0);
+    }
     renderer.setRenderTarget(null);
   }
   renderer.render(quadScene, quadCam);

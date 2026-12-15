@@ -1,7 +1,7 @@
 // 魔法對戰：hand seals seen by the back camera and spoken spell words both cast spells.
 // Runs on top of the camera passthrough view from headset.js (window.__lab).
-import { SPELLS, VOICE_LANG } from './spells.js?v=1215-1625';
-import { matchSpell } from './voice.js?v=1215-1625';
+import { SPELLS, VOICE_LANG } from './spells.js?v=1215-1633';
+import { matchSpell } from './voice.js?v=1215-1633';
 
 const LAB = window.__lab;
 const { THREE, scene, head } = LAB;
@@ -18,6 +18,11 @@ const G = {
   gestureStatus: '手印辨識載入中…', voiceStatus: '',
 };
 const now = () => performance.now() / 1000;
+const place = {
+  eyeCm: Number(localStorage.getItem('vr-eye-cm')) || 120, // sitting at a desk; standing is about 160
+  surface: localStorage.getItem('vr-surface') || 'auto',
+  deskCm: 75,
+};
 
 // ---------- start screen and settings panel additions ----------
 function addStartUi() {
@@ -35,6 +40,14 @@ function addStartUi() {
   const lang = localStorage.getItem('vr-voice-lang') || VOICE_LANG;
   sec.innerHTML = `
     <h3 style="margin:14px 0 6px;font-size:15px">魔法對戰</h3>
+    <div class="row"><label>眼睛離地高度 <span id="eyeHVal"></span></label>
+      <input type="range" id="eyeH" min="90" max="190" step="5"></div>
+    <div class="row"><label>練習靶放在</label>
+      <select id="surface">
+        <option value="auto">自動（看到桌子就放桌上）</option>
+        <option value="desk">桌面（高 75 公分）</option>
+        <option value="floor">地板</option>
+      </select></div>
     <div class="row"><label>聽咒語的語言</label>
       <select id="voiceLang">
         <option value="zh-TW">中文（也聽得懂簡單英文）</option>
@@ -51,6 +64,10 @@ function addStartUi() {
       每個手印停一下再換下一個。全部咒語在 spells.js，可以自己加。</div>`;
   $('panel').insertBefore(sec, $('panel').lastElementChild);
   $('voiceLang').value = lang;
+  $('eyeH').value = place.eyeCm; $('eyeHVal').textContent = place.eyeCm + ' 公分';
+  $('eyeH').addEventListener('input', (e) => { place.eyeCm = Number(e.target.value); $('eyeHVal').textContent = place.eyeCm + ' 公分'; localStorage.setItem('vr-eye-cm', place.eyeCm); head.position.y = place.eyeCm / 100; });
+  $('surface').value = place.surface;
+  $('surface').addEventListener('change', (e) => { place.surface = e.target.value; localStorage.setItem('vr-surface', place.surface); });
   $('voiceLang').addEventListener('change', (e) => {
     localStorage.setItem('vr-voice-lang', e.target.value);
     voice.lang = e.target.value;
@@ -147,30 +164,30 @@ function fly(sp, from, dir, dist, hitTest, onArrive) {
 // ---------- HUD drawn on a canvas that floats in front of both eyes ----------
 const hudCanvas = document.createElement('canvas'); hudCanvas.width = 1024; hudCanvas.height = 150;
 const hudTex = new THREE.CanvasTexture(hudCanvas); hudTex.colorSpace = THREE.SRGBColorSpace;
-const hud = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.117),
+const hud = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.091),
   new THREE.MeshBasicMaterial({ map: hudTex, transparent: true, depthTest: false, depthWrite: false }));
-hud.position.set(0, -0.62, -1.5); // small strip low in the view, out of the way hud.renderOrder = 10; hud.visible = false;
-head.add(hud);
+hud.position.set(0, -0.5, -1.5); // small strip low in the view, out of the way hud.renderOrder = 10; hud.visible = false;
+hud.layers.set(LAB.UI_LAYER); head.add(hud);
 
 const bigCanvas = document.createElement('canvas'); bigCanvas.width = 1024; bigCanvas.height = 160;
 const bigTex = new THREE.CanvasTexture(bigCanvas); bigTex.colorSpace = THREE.SRGBColorSpace;
-const big = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.19),
+const big = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.109),
   new THREE.MeshBasicMaterial({ map: bigTex, transparent: true, depthTest: false, depthWrite: false }));
-big.position.set(0, 0.42, -1.5); big.renderOrder = 11; big.visible = false;
+big.position.set(0, 0.45, -1.5); big.renderOrder = 11; big.visible = false; big.layers.set(LAB.UI_LAYER); // high up, away from the target
 head.add(big);
 let bigUntil = 0;
 function shout(text, color = '#fff', secs = 1.2) {
   const g = bigCanvas.getContext('2d');
   g.clearRect(0, 0, 1024, 160);
   g.font = '800 96px -apple-system, "PingFang TC", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.lineWidth = 10; g.strokeStyle = 'rgba(0,0,0,0.7)'; g.strokeText(text, 512, 84);
-  g.fillStyle = color; g.fillText(text, 512, 84);
+  g.lineWidth = 10; g.strokeStyle = 'rgba(0,0,0,0.7)'; g.strokeText(text, 512, 84, 1000);
+  g.fillStyle = color; g.fillText(text, 512, 84, 1000);
   bigTex.needsUpdate = true; big.visible = true; bigUntil = now() + secs;
 }
 
 const flash = new THREE.Mesh(new THREE.PlaneGeometry(4, 4),
   new THREE.MeshBasicMaterial({ color: 0xff0000, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
-flash.position.set(0, 0, -0.6); flash.renderOrder = 9; flash.visible = false; head.add(flash);
+flash.position.set(0, 0, -0.6); flash.renderOrder = 9; flash.visible = false; flash.layers.set(LAB.UI_LAYER); head.add(flash);
 
 function bar(g, x, y, w, h, frac, color, label) {
   g.fillStyle = '#20263d'; g.fillRect(x, y, w, h);
@@ -195,7 +212,10 @@ function drawHud() {
   if (now() < G.msgUntil) { line = G.msg; color = '#ffd36b'; }
   else if (problem) { line = problem; color = '#ff9b8a'; }
   else line = `${now() < G.shieldUntil ? '🛡 ' : ''}手印 ${G.seals.map((x) => x.seal).join('→') || G.sealSeen || '—'}　聽到 ${G.heard ? G.heard.slice(-14) : '—'}`;
-  g.fillStyle = color; g.fillText(line, 22, 112);
+  const inv = Object.entries(LAB.inventory || {}).slice(-4).map(([icon, n]) => `${icon}${n}`).join(' ');
+  const bag = inv || G.xp ? `🎒${inv}${G.xp ? ` ✨${G.xp}` : ''}` : '';
+  g.textAlign = 'right'; g.fillStyle = '#ffd36b'; g.fillText(bag, 1002, 112, 330); g.textAlign = 'left';
+  g.fillStyle = color; g.fillText(line, 22, 112, bag ? 640 : 980);
   hudTex.needsUpdate = true; hudDirty = false;
 }
 function say(text, secs = 2) { G.msg = text; G.msgUntil = now() + secs; hudDirty = true; }
@@ -212,9 +232,9 @@ function cast(sp, how) {
     const dir = forward();
     const from = headPos().addScaledVector(dir, 0.4).add(new THREE.Vector3(0, -0.15, 0));
     const d = G.dummy;
-    fly(sp, from, dir, 7, d ? (p) => p.distanceTo(d.obj.position) < 0.55 : null, (p) => {
+    fly(sp, from, dir, 7, d && d.placed ? (p) => p.distanceTo(d.center()) < 0.22 : null, (p) => {
       burst(p, sp.color);
-      if (d && p.distanceTo(d.obj.position) < 0.7) hitDummy(sp.damage);
+      if (d && d.placed && p.distanceTo(d.center()) < 0.3) hitDummy(sp.damage);
     });
   } else if (sp.kind === 'shield') {
     raiseShield(sp);
@@ -276,35 +296,123 @@ function knockedOut() {
 }
 
 // ---------- practice dummy (when playing alone) ----------
+// name tag that floats above the practice target
+function dummyPlate(d) {
+  const g = d.plateCanvas.getContext('2d');
+  g.clearRect(0, 0, 512, 128);
+  g.fillStyle = 'rgba(12,14,28,0.92)'; g.beginPath(); g.roundRect(4, 4, 504, 120, 18); g.fill();
+  g.lineWidth = 4; g.strokeStyle = d.charging ? '#ff5a4a' : '#ffb347'; g.stroke();
+  g.textBaseline = 'middle'; g.font = '800 46px -apple-system, "PingFang TC", sans-serif';
+  g.fillStyle = d.charging ? '#ff7a6b' : '#ffb347';
+  g.fillText(d.charging ? '⚠ 練習靶 要攻擊了' : '🎯 練習靶', 22, 42);
+  g.fillStyle = '#20263d'; g.fillRect(22, 80, 468, 28);
+  g.fillStyle = '#f39c12'; g.fillRect(25, 83, 462 * d.hp / MAX_HP, 22);
+  g.fillStyle = '#fff'; g.font = '700 22px -apple-system, sans-serif'; g.fillText(`HP ${Math.round(d.hp)}`, 32, 95);
+  d.plateTex.needsUpdate = true;
+}
+// a small training post (about 40 cm tall) that stands on the desk or the floor
+const TARGET_H = 0.3; // height of the bullseye above the surface, meters
+function shadowTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'); const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(0,0,0,0.55)'); r.addColorStop(0.6, 'rgba(0,0,0,0.25)'); r.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c); return t;
+}
 function makeDummy() {
   const grp = new THREE.Group();
-  grp.add(new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.04, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffb347 })));
-  grp.add(new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.04, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffffff })));
-  grp.add(new THREE.Mesh(new THREE.CircleGeometry(0.08, 20), new THREE.MeshBasicMaterial({ color: 0xff4444 })));
-  grp.add(glow(0xffb347, 1.2));
-  const f = forward(); f.y = 0; f.normalize();
-  grp.position.copy(headPos()).addScaledVector(f, 3.2);
-  grp.lookAt(headPos());
-  const d = { obj: grp, hp: MAX_HP, nextShot: now() + 6 };
+  const wood = new THREE.MeshBasicMaterial({ color: 0x8a5a33, transparent: true });
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.17, 32), new THREE.MeshBasicMaterial({ map: shadowTex(), transparent: true, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.003; grp.add(shadow);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.025, 24), new THREE.MeshBasicMaterial({ color: 0x5b3a22 }));
+  base.position.y = 0.0125; grp.add(base);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, TARGET_H, 10), wood);
+  pole.position.y = TARGET_H / 2; grp.add(pole);
+  const face = new THREE.Group(); face.position.y = TARGET_H; grp.add(face);
+  face.add(new THREE.Mesh(new THREE.CircleGeometry(0.1, 32), new THREE.MeshBasicMaterial({ color: 0xf4efe6 })));
+  for (const [r, col] of [[0.1, 0xd9452b], [0.065, 0xf4efe6], [0.035, 0xd9452b]]) {
+    const ringM = new THREE.Mesh(new THREE.RingGeometry(r - 0.015, r, 32), new THREE.MeshBasicMaterial({ color: col }));
+    ringM.position.z = 0.002; face.add(ringM);
+  }
+  const halo = glow(0xffb347, 0.32); halo.position.z = -0.01; face.add(halo);
+  const plateCanvas = document.createElement('canvas'); plateCanvas.width = 512; plateCanvas.height = 128;
+  const plateTex = new THREE.CanvasTexture(plateCanvas); plateTex.colorSpace = THREE.SRGBColorSpace;
+  const plate = new THREE.Sprite(new THREE.SpriteMaterial({ map: plateTex, depthTest: false, depthWrite: false, transparent: true }));
+  plate.scale.set(0.32, 0.08, 1); plate.position.set(0, TARGET_H + 0.17, 0); plate.renderOrder = 8; grp.add(plate);
+  const orb = glow(0xff5a2a, 0.05); orb.visible = false; orb.position.z = 0.05; face.add(orb);
+  const d = { obj: grp, hp: MAX_HP, nextShot: Infinity, charging: false, plateCanvas, plateTex, placed: false,
+    center: () => face.getWorldPosition(new THREE.Vector3()) };
+  dummyPlate(d);
+  grp.visible = false;
   addEffect(grp, () => {
-    grp.position.y = 1.6 + Math.sin(now() * 1.3) * 0.12;
-    if (d.hp > 0 && now() > d.nextShot) {
-      d.nextShot = now() + 9 + Math.random() * 4;
-      say('練習靶要攻擊了！開盾擋擋看', 2.5);
-      setTimeout(() => incoming(byId.fire, grp.position.clone(), 8), 900);
+    // always turn to face the player, but stay standing on its surface
+    const hp = headPos(); grp.lookAt(hp.x, grp.position.y, hp.z);
+    if (G.placing) {
+      const hit = surfaceHit();
+      grp.visible = !!hit;
+      if (hit) grp.position.copy(hit);
+      grp.traverse((c) => { if (c.material && !c.isSprite && c !== shadow) { c.material.transparent = true; c.material.opacity = 0.5; } });
+      return true;
+    }
+    const left = d.nextShot - now();
+    if (d.hp > 0 && left < 2 && !d.charging) {
+      // 2 seconds of warning: red tag, growing fire ball, big text
+      d.charging = true; dummyPlate(d);
+      shout('⚠ 練習靶要攻擊了！唸「Protego」或比 拳→掌 開盾', '#ff7a6b', 2);
+      say('練習靶在蓄力，快開盾', 2);
+      beep('seal');
+    }
+    if (d.charging) {
+      orb.visible = true; orb.scale.setScalar(0.05 + 0.25 * (1 - Math.max(0, left) / 2));
+      halo.material.color.set(Math.sin(now() * 20) > 0 ? 0xff3b2a : 0xffb347);
+    }
+    if (d.hp > 0 && left <= 0) {
+      d.charging = false; orb.visible = false; halo.material.color.set(0xffb347); dummyPlate(d);
+      d.nextShot = now() + 10 + Math.random() * 4;
+      incoming(byId.fire, d.center(), 8);
     }
     return true;
   });
   return d;
 }
+// where the red dot's line of sight meets the desk or the floor (there is no real depth sensing in the browser,
+// so the surface height comes from the eye height setting)
+function surfaceHit() {
+  const dir = forward(), hp = headPos();
+  if (dir.y > -0.08) return null; // looking level or up: no surface to put it on
+  const at = (y) => hp.clone().addScaledVector(dir, (hp.y - y) / -dir.y);
+  const desk = at(place.deskCm / 100), floor = at(0);
+  const flat = (p) => Math.hypot(p.x - hp.x, p.z - hp.z);
+  let surf = place.surface;
+  if (surf === 'auto') {
+    const c = LAB.centerInImage ? LAB.centerInImage() : null;
+    const t = (LAB.tables || []).find((b) => now() - b.t < 3 && c && c.u > b.x0 && c.u < b.x1 && c.v > b.y0 && c.v < b.y1);
+    surf = t || flat(desk) < 1.6 ? 'desk' : 'floor';
+  }
+  const p = surf === 'desk' ? desk : floor;
+  return flat(p) < 6 ? p : null;
+}
+function startPlacing() {
+  G.placing = true; G.placeUntil = now() + 10;
+  say('看著桌面或地板，點一下螢幕放練習靶', 10);
+}
+function finishPlacing() {
+  const d = G.dummy; const hit = surfaceHit();
+  if (!hit) { say('往下看桌面或地板，再點一下', 3); return; }
+  G.placing = false; d.obj.position.copy(hit); d.obj.visible = true; d.placed = true;
+  d.obj.traverse((c) => { if (c.material && c.material.opacity === 0.5) c.material.opacity = 1; });
+  d.nextShot = now() + 8;
+  say('放好了！點一下螢幕可以換位置', 3);
+  burst(hit.clone().add(new THREE.Vector3(0, 0.05, 0)), 0xffb347, 12);
+}
 function hitDummy(dmg) {
   const d = G.dummy; if (!d || d.hp <= 0) return;
-  d.hp = Math.max(0, d.hp - dmg); hudDirty = true;
+  d.hp = Math.max(0, d.hp - dmg); hudDirty = true; dummyPlate(d);
   say(`打中練習靶 −${dmg}`);
   if (d.hp <= 0) {
-    shout('打倒練習靶！', '#ffd36b', 2); burst(d.obj.position, 0xffb347, 30);
-    d.obj.visible = false;
-    setTimeout(() => { d.hp = MAX_HP; d.obj.visible = true; hudDirty = true; }, 3000);
+    shout('打倒練習靶！', '#ffd36b', 2); burst(d.center(), 0xffb347, 30);
+    d.obj.visible = false; d.charging = false;
+    setTimeout(() => { d.hp = MAX_HP; d.obj.visible = d.placed; d.nextShot = now() + 8; dummyPlate(d); hudDirty = true; }, 3000);
   }
 }
 
@@ -340,13 +448,49 @@ function gestureTick() {
       x0: Math.min(...pts.map((p) => p.x)), x1: Math.max(...pts.map((p) => p.x)),
       y0: Math.min(...pts.map((p) => p.y)), y1: Math.max(...pts.map((p) => p.y)), t: now(),
     }));
-    for (const hand of res.gestures || []) {
+    drawHandMask(res.landmarks || []);
+    (res.gestures || []).forEach((hand, i) => {
       const c = hand[0];
-      if (c && SEAL_OF[c.categoryName] && c.score > 0.55 && (!best || c.score > best.score)) best = c;
-    }
+      if (!c) return;
+      // grab: open hand, then a fist within 0.8 s, near a tag -> collect it
+      if (c.categoryName === 'Open_Palm' && c.score > 0.5) gest.openT = now();
+      if (c.categoryName === 'Closed_Fist' && now() - (gest.openT || 0) < 0.8 && LAB.grabAt) {
+        const h = LAB.hands[i];
+        if (h && LAB.grabAt((h.x0 + h.x1) / 2, (h.y0 + h.y1) / 2)) { gest.openT = 0; gest.skipUntil = now() + 1; }
+      }
+      if (SEAL_OF[c.categoryName] && c.score > 0.55 && (!best || c.score > best.score)) best = c;
+    });
+    if (now() < (gest.skipUntil || 0)) best = null; // a grab is not a hand seal
     onSealFrame(best ? SEAL_OF[best.categoryName] : '');
   } catch (err) { console.warn(err); }
   gest.busy = false;
+}
+// paint where the hands are (in camera-picture space) so the camera shows through on top of 3D things
+const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
+let maskEmptySince = 0, maskDirty = false;
+function drawHandMask(hands) {
+  const c = LAB.handMaskCanvas; if (!c) return;
+  const g = c.getContext('2d'), W = c.width, H = c.height;
+  if (!hands.length) {
+    if (!maskEmptySince) maskEmptySince = now();
+    if (maskDirty && now() - maskEmptySince > 0.25) { g.clearRect(0, 0, W, H); LAB.handMaskChanged(); maskDirty = false; }
+    return;
+  }
+  maskEmptySince = 0; maskDirty = true;
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = g.strokeStyle = '#fff'; g.lineCap = g.lineJoin = 'round';
+  for (const pts of hands) {
+    const P = pts.map((p) => [p.x * W, p.y * H]);
+    const size = Math.hypot(P[0][0] - P[9][0], P[0][1] - P[9][1]); // wrist to middle knuckle
+    g.lineWidth = Math.max(4, size * 0.55);
+    g.beginPath(); for (const [a, b] of BONES) { g.moveTo(...P[a]); g.lineTo(...P[b]); } g.stroke();
+    g.beginPath(); [0, 1, 5, 9, 13, 17].forEach((i, k) => (k ? g.lineTo(...P[i]) : g.moveTo(...P[i]))); g.closePath(); g.fill();
+    // the forearm usually continues past the wrist toward the picture edge
+    const dx = P[0][0] - P[9][0], dy = P[0][1] - P[9][1];
+    g.lineWidth = size * 0.9; g.beginPath(); g.moveTo(...P[0]); g.lineTo(P[0][0] + dx * 3, P[0][1] + dy * 3); g.stroke();
+  }
+  LAB.handMaskChanged();
 }
 function onSealFrame(seal) {
   if (seal !== G.sealSeen) { G.sealSeen = seal; hudDirty = true; }
@@ -454,22 +598,42 @@ function onNet(m) {
   else if (m.t === 'ko') shout('你贏了！', '#ffd36b', 2.5);
 }
 
+// ---------- collecting things the camera recognised (labels.js) ----------
+G.xp = 0;
+(LAB.onCollect ||= []).push((eff, info) => {
+  if (!G.on) return false;
+  if (eff.hp) G.hp = Math.min(MAX_HP, G.hp + eff.hp);
+  if (eff.mp) G.mp = Math.min(MAX_MP, G.mp + eff.mp);
+  if (eff.xp) G.xp += eff.xp;
+  beep('heal'); say(`收集到 ${info[1]}`); hudDirty = true;
+  sendNet({ t: 'hp', hp: G.hp });
+  return true;
+});
+
 // ---------- start ----------
 async function startGame() {
   if (G.on) return;
   G.on = true;
+  LAB.useUiLayer();
+  const hint = document.getElementById('tapHint'); if (hint) hint.textContent = '點一下：放練習靶 · 按住：設定面板';
   try { actx = new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch { /* sound is optional */ }
   const code = ($('roomCode').value || '').replace(/\D/g, '');
   await LAB.start(2); // asks for motion first, then the camera (same order that already works)
   startVoice(); // if Safari wants a fresh tap for the microphone, a tap on the screen starts it
   LAB.things.visible = false;
   hud.visible = true;
-  if (code) startNet(code); else G.dummy = makeDummy();
+  head.position.y = place.eyeCm / 100;
+  LAB.tapOpensPanel = false; // in the game a tap places the target; press and hold opens settings
+  if (code) startNet(code); else { G.dummy = makeDummy(); startPlacing(); }
   shout('結印或唸咒施法', '#ffffff', 2.5);
   startGestures();
 }
 
-LAB.onTap.push(() => { if (G.on && voice.want && !voice.rec) startVoice(); });
+LAB.onTap.push(() => {
+  if (!G.on) return;
+  if (voice.want && !voice.rec) startVoice();
+  if (G.dummy) { if (G.placing) finishPlacing(); else startPlacing(); }
+});
 let hudTimer = 0;
 LAB.onFrame.push((t, dt) => {
   if (!G.on) return;
@@ -478,6 +642,7 @@ LAB.onFrame.push((t, dt) => {
     if (!e.update(dt)) { e.parent.remove(e.obj); effects.splice(i, 1); }
   }
   if (G.mp < MAX_MP) { G.mp = Math.min(MAX_MP, G.mp + MP_PER_SEC * dt); }
+  if (G.placing && now() > G.placeUntil && surfaceHit()) finishPlacing(); // place it by itself if nobody taps
   if (flash.visible) { flash.material.opacity = Math.max(0, flash.material.opacity - dt * 1.2); flash.visible = flash.material.opacity > 0; }
   if (big.visible && now() > bigUntil) big.visible = false;
   hudTimer += dt;

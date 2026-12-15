@@ -12,6 +12,7 @@ export const DEFAULTS = {
   fov: 45,             // degrees from the lens centre to the edge of the picture
   camFov: 90,          // how wide the camera picture is spread across the view, degrees (90 fills the lens width;
                        // the iPhone camera really sees about 65, so 90 makes things look about 1.4x bigger)
+  realCamFov: 67,      // what the iPhone back camera really sees across, degrees (used to keep 3D objects at real size)
   camShiftX: 0,        // nudge the camera picture (tan units)
   camShiftY: 0,
   showCenters: true,
@@ -34,6 +35,7 @@ export const SLIDERS = [
   { key: 'k2', label: '變形係數 k2', min: -0.3, max: 1.2, step: 0.01 },
   { key: 'fov', label: '視野半角（度）', min: 25, max: 65, step: 1 },
   { key: 'camFov', label: '相機視角（度）', min: 30, max: 110, step: 1, camera: true },
+  { key: 'realCamFov', label: '相機實際視角（度，讓 3D 物體大小對上真實世界）', min: 50, max: 110, step: 1, camera: true },
   { key: 'camShiftX', label: '相機畫面左右', min: -0.4, max: 0.4, step: 0.005, camera: true },
   { key: 'camShiftY', label: '相機畫面上下', min: -0.4, max: 0.4, step: 0.005, camera: true },
 ];
@@ -102,6 +104,10 @@ export const FRAGMENT_SHADER = /* glsl */ `
 uniform sampler2D leftTex;
 uniform sampler2D rightTex;
 uniform sampler2D videoTex;
+uniform sampler2D uiLeft;
+uniform sampler2D uiRight;
+uniform sampler2D handMask;
+uniform float useUi;
 uniform vec2 screenPx;
 uniform float pxPerMmDev;
 uniform vec2 lensL;
@@ -158,9 +164,18 @@ void main() {
       }
       // the eye picture is drawn over a clear background, so its colors already carry their alpha
       col = cam * (1.0 - scene.a) + scene.rgb;
+      // the player's own hand stays in front of 3D things (mask drawn from the hand tracker, in camera-picture space)
+      if (videoReady > 0.5 && vuv.x >= 0.0 && vuv.x <= 1.0 && vuv.y >= 0.0 && vuv.y <= 1.0) {
+        col = mix(col, cam, texture2D(handMask, vuv).r);
+      }
     } else {
       col = scene.rgb;
     }
+  }
+  if (useUi > 0.5 && mode != 0) {
+    // HUD and messages: always on top, even over the hand
+    vec4 ui = isLeft ? texture2D(uiLeft, t / (2.0 * tanMax) + 0.5) : texture2D(uiRight, t / (2.0 * tanMax) + 0.5);
+    col = col * (1.0 - ui.a) + ui.rgb;
   }
   if (showCenters > 0.5 && length(t) < 0.02) col = vec3(1.0, 0.1, 0.1);
   gl_FragColor = vec4(col, 1.0);

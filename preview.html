@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VR 眼鏡實驗室：手機模擬預覽</title>
+<style>
+  body { margin: 0; padding: 16px; background: #1b1d22; color: #e8e8e8; font-family: -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; }
+  h1 { font-size: 19px; margin: 0 0 6px; }
+  p.note { margin: 0 0 14px; color: #aab; font-size: 14px; line-height: 1.5; }
+  .open { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; }
+  .open a { color: #fff; background: #3a5bd9; text-decoration: none; padding: 10px 14px; border-radius: 10px; font-size: 15px; }
+  .open a.alt { background: #34373f; }
+  .shot { margin: 0 0 24px; }
+  .shot h2 { font-size: 15px; margin: 0 0 8px; font-weight: 600; }
+  .frame { width: 920px; max-width: 100%; }
+  .phone { width: 920px; height: 421px; transform-origin: 0 0; box-sizing: border-box; padding: 14px 34px; background: #0b0b0c; border-radius: 46px; box-shadow: 0 0 0 2px #3a3c42; }
+  .phone iframe { display: block; width: 852px; height: 393px; border: 0; border-radius: 30px; background: #000; }
+</style>
+</head>
+<body>
+<h1>VR 眼鏡實驗室</h1>
+<p class="note">下面三台「手機」跑的是真的程式。用滑鼠拖曳可以轉頭，點一下畫面打開設定面板。<br>
+預覽框裡用的是模擬相機；要用真相機請點「開始畫面」。</p>
+<div class="open">
+  <a href="index.html#calib">全螢幕：校正格線</a>
+  <a href="index.html#scene">全螢幕：3D 場景</a>
+  <a href="index.html#camera-demo">全螢幕：相機透視（模擬）</a>
+  <a class="alt" href="index.html">開始畫面</a>
+</div>
+<div class="shot"><h2>1. 校正格線</h2><div class="frame"><div class="phone"><iframe src="index.html#calib" title="校正格線"></iframe></div></div></div>
+<div class="shot"><h2>2. 3D 測試場景</h2><div class="frame"><div class="phone"><iframe src="index.html#scene" title="3D 測試場景"></iframe></div></div></div>
+<div class="shot"><h2>3. 相機透視（模擬相機）</h2><div class="frame"><div class="phone"><iframe src="index.html#camera-demo" title="相機透視"></iframe></div></div></div>
+<script>
+  // shrink the phone frames to fit narrow screens (an iPhone held upright)
+  function fit() {
+    document.querySelectorAll('.frame').forEach((f) => {
+      const k = Math.min(1, f.clientWidth / 920);
+      const p = f.firstElementChild;
+      p.style.transform = 'scale(' + k + ')';
+      f.style.height = (421 * k) + 'px';
+    });
+  }
+  addEventListener('resize', fit); fit();
+</script>
+</body>
+</html>

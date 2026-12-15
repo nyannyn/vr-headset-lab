@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="VR 實驗室">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>VR 眼鏡實驗室</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff;
+      font-family: -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; touch-action: none;
+      -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    canvas { display: block; }
+    #start { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 30%, #1f2a55, #000 75%); }
+    .card { width: min(380px, 90vw); text-align: center; }
+    h1 { font-size: 28px; margin: 0 0 6px; }
+    .sub { opacity: .7; font-size: 14px; margin-bottom: 16px; }
+    .big { width: 100%; padding: 14px; margin-top: 10px; font-size: 17px; border: 0; border-radius: 12px; color: #fff; background: #4c6cff; }
+    .big.alt { background: #2f8f6b; }
+    .big.gray { background: #555; }
+    .note { font-size: 12px; opacity: .65; text-align: left; line-height: 1.6; margin-top: 14px; }
+    #panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(380px, 70vw); z-index: 10; overflow-y: auto;
+      -webkit-overflow-scrolling: touch; touch-action: pan-y; background: rgba(10,12,25,.88); padding: 12px 14px calc(env(safe-area-inset-bottom) + 20px);
+      box-sizing: border-box; display: none; font-size: 14px; }
+    #panel h2 { font-size: 16px; margin: 4px 0 8px; }
+    .row { margin: 10px 0; }
+    .row label { display: flex; justify-content: space-between; font-size: 13px; opacity: .85; }
+    .row input[type=range] { width: 100%; }
+    .btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+    .btns button, select { flex: 1 1 auto; padding: 9px 8px; border: 0; border-radius: 8px; background: #33406e; color: #fff; font-size: 13px; }
+    .btns button.on { background: #4c6cff; }
+    select { width: 100%; }
+    #ruler { height: 10px; background: #ffd54a; margin: 6px 0 2px; }
+    .hint { font-size: 12px; opacity: .65; line-height: 1.5; }
+    #tapHint { position: fixed; bottom: 4px; left: 0; right: 0; text-align: center; font-size: 11px; opacity: .45; z-index: 5; pointer-events: none; }
+    #cam { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0.01; pointer-events: none; }
+    #fitHint { display: none; position: fixed; top: 8px; left: 50%; transform: translateX(-50%); max-width: 90vw; text-align: center;
+      background: rgba(255,170,0,.9); color: #111; padding: 6px 12px; border-radius: 10px; font-size: 13px; pointer-events: none; z-index: 5; }
+    #toast { position: fixed; top: auto; bottom: 40px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.75); padding: 8px 14px;
+      border-radius: 8px; font-size: 14px; z-index: 30; display: none; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.min.js" } }
+  </script>
+</head>
+<body>
+  <div id="start">
+    <div class="card">
+      <h1>🥽 VR 眼鏡實驗室</h1>
+      <div class="sub">自製眼鏡校正 · 相機穿透</div>
+      <button class="big" id="goCalib">開始校正</button>
+      <button class="big alt" id="goPass">相機穿透（看得到前面）</button>
+      <button class="big gray" id="goScene">3D 測試場景</button>
+      <div class="note">
+        會先請你允許「動作與方向」，相機穿透還會請你允許相機。要用 https 網址打開才行。<br>
+        進去以後<b>點一下螢幕</b>可以打開或關掉設定面板。
+      </div>
+    </div>
+  </div>
+
+  <div id="panel">
+    <h2>眼鏡設定</h2>
+    <div class="btns" id="modeBtns">
+      <button data-mode="0">校正格線</button>
+      <button data-mode="1">3D 場景</button>
+      <button data-mode="2">相機穿透</button>
+    </div>
+    <div class="row">
+      <label>手機型號（先選，再用尺確認）</label>
+      <select id="preset"></select>
+    </div>
+    <div class="row">
+      <label><span>下面黃色條應該剛好 50 mm</span></label>
+      <div id="ruler"></div>
+      <div class="hint">用尺量。太長就把「螢幕每公釐像素」調小，太短就調大。</div>
+    </div>
+    <div id="sliders"></div>
+    <div class="btns">
+      <button id="btnCenters">中心紅點</button>
+      <button id="btnRecenter">重新對準正前方</button>
+    </div>
+    <div class="btns">
+      <button id="btnCopy">複製設定</button>
+      <button id="btnReset">回到預設值</button>
+      <button id="btnClose">關閉面板</button>
+    </div>
+    <div class="hint">
+      <b>校正順序：</b>①選手機型號，用尺確認 50 mm。②量兩鏡片中心距離、螢幕到鏡片距離、鏡片中心離螢幕下緣，填進去。
+      ③戴上看格線：兩個紅點要清楚、不重影（不對就微調鏡片距離和高度）。④調 k1、k2 直到格線變直，邊緣的方格不彎。
+      ⑤調視野讓綠框剛好在看得到的邊緣。設定會自動存在這支手機。
+    </div>
+  </div>
+
+  <div id="tapHint">點一下螢幕：設定面板</div>
+  <div id="toast"></div>
+  <div id="fitHint"></div>
+  <video id="cam" playsinline muted autoplay></video>
+  <script type="module" src="headset.js"></script>
+</body>
+</html>

@@ -9,8 +9,14 @@ const STORE = 'vr-headset-params';
 
 // ---------- settings ----------
 let params = { ...DEFAULTS };
-try { Object.assign(params, JSON.parse(localStorage.getItem(STORE) || '{}')); } catch { /* ignore bad data */ }
-function save() { localStorage.setItem(STORE, JSON.stringify(params)); }
+const PARAMS_VERSION = 2; // version 2 changed the default camera width, so older saved camera width is dropped
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
+  if (saved.v !== PARAMS_VERSION) delete saved.camFov;
+  delete saved.v;
+  Object.assign(params, saved);
+} catch { /* ignore bad data */ }
+function save() { localStorage.setItem(STORE, JSON.stringify({ ...params, v: PARAMS_VERSION })); }
 
 let mode = 0;
 
@@ -138,7 +144,7 @@ async function startCamera() {
   try {
     const stream = DEMO.fakeCam ? fakeCameraStream() : await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 } },
     });
     video.srcObject = stream;
     await video.play();

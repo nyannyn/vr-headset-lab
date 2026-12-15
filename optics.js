@@ -10,7 +10,8 @@ export const DEFAULTS = {
   k1: 0.34,            // lens distortion coefficients (Brown model)
   k2: 0.55,
   fov: 45,             // degrees from the lens centre to the edge of the picture
-  camFov: 65,          // horizontal field of view of the iPhone back camera, degrees
+  camFov: 90,          // how wide the camera picture is spread across the view, degrees (90 fills the lens width;
+                       // the iPhone camera really sees about 65, so 90 makes things look about 1.4x bigger)
   camShiftX: 0,        // nudge the camera picture (tan units)
   camShiftY: 0,
   showCenters: true,
